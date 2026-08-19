@@ -70,9 +70,17 @@ function downloadFieldSet(fieldSet: FieldSet) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `${fieldSet.name}-v${fieldSet.version}.fieldset.json`;
+  link.download = `${fieldSet.name}.fieldset.json`;
   link.click();
   URL.revokeObjectURL(url);
+}
+
+function uniqueFieldSetName(baseName: string, fieldSets: FieldSet[]): string {
+  const names = new Set(fieldSets.map((fieldSet) => fieldSet.name));
+  if (!names.has(baseName)) return baseName;
+  let suffix = 2;
+  while (names.has(`${baseName} ${suffix}`)) suffix += 1;
+  return `${baseName} ${suffix}`;
 }
 
 export default function ExcelWorkbench() {
@@ -93,7 +101,6 @@ export default function ExcelWorkbench() {
   const [isFieldSetNameOpen, setIsFieldSetNameOpen] = useState(false);
   const [fieldSetName, setFieldSetName] = useState("");
   const [fieldSetPendingDelete, setFieldSetPendingDelete] = useState<FieldSet | null>(null);
-  const [expandedFieldSetGroups, setExpandedFieldSetGroups] = useState<Set<string>>(() => new Set());
   const [previewedListFieldId, setPreviewedListFieldId] = useState<string | null>(null);
   const [cursorMode, setCursorMode] = useState<CursorMode>("default");
   const [pressedButton, setPressedButton] = useState<"left" | "right" | null>(null);
@@ -219,20 +226,6 @@ export default function ExcelWorkbench() {
   const activeSheet = workbook.sheets.find((sheet) => sheet.id === activeSheetId) ?? workbook.sheets[0];
   const boundSheet = workbook.sheets.find((sheet) => sheet.id === boundSheetId) ?? workbook.sheets[0];
   const activeFieldSet = fieldSets.find((item) => item.id === activeFieldSetId) ?? fieldSets[0];
-  const fieldSetGroups = useMemo(() => {
-    const groups = new Map<string, FieldSet[]>();
-    for (const fieldSet of fieldSets) {
-      const versions = groups.get(fieldSet.name) ?? [];
-      versions.push(fieldSet);
-      groups.set(fieldSet.name, versions);
-    }
-    return [...groups.entries()]
-      .map(([name, versions]) => ({
-        name,
-        versions: versions.sort((left, right) => right.version - left.version || right.updatedAt - left.updatedAt),
-      }))
-      .sort((left, right) => right.versions[0].updatedAt - left.versions[0].updatedAt);
-  }, [fieldSets]);
   const results = useMemo<Map<string, FieldResult>>(
     () => activeFieldSet && boundSheet ? evaluateFieldSet(activeFieldSet.fields, boundSheet) : new Map<string, FieldResult>(),
     [activeFieldSet, boundSheet],
@@ -376,19 +369,17 @@ export default function ExcelWorkbench() {
     }
   };
 
-  const createRevision = async (nextFields: FieldDefinition[]) => {
+  const saveActiveFieldSet = async (nextFields: FieldDefinition[]) => {
     if (!activeFieldSet) return;
-    const revision: FieldSet = {
+    const updated: FieldSet = {
       ...activeFieldSet,
-      id: makeId("fieldset"),
-      version: activeFieldSet.version + 1,
+      version: 1,
       fields: nextFields,
       updatedAt: Date.now(),
     };
-    setFieldSets((current) => [revision, ...current]);
-    setActiveFieldSetId(revision.id);
-    await persistFieldSet(revision);
-    setNotice({ kind: "success", text: `已保存为 ${revision.name} v${revision.version}` });
+    setFieldSets((current) => [updated, ...current.filter((fieldSet) => fieldSet.id !== updated.id)]);
+    await persistFieldSet(updated);
+    setNotice({ kind: "success", text: `字段集 ${updated.name} 已更新` });
   };
 
   const openCreateField = () => {
@@ -457,18 +448,22 @@ export default function ExcelWorkbench() {
     const fields = dialog?.mode === "edit"
       ? activeFieldSet.fields.map((field) => field.id === dialog.fieldId ? { ...field, ...draft, name, formula } : field)
       : [...activeFieldSet.fields, { id: makeId("field"), ...draft, name, formula }];
-    await createRevision(fields);
+    await saveActiveFieldSet(fields);
     setDialog(null);
   };
 
   const deleteField = async (fieldId: string) => {
     if (previewedListFieldId === fieldId) setPreviewedListFieldId(null);
-    if (activeFieldSet) await createRevision(activeFieldSet.fields.filter((field) => field.id !== fieldId));
+    if (activeFieldSet) await saveActiveFieldSet(activeFieldSet.fields.filter((field) => field.id !== fieldId));
   };
 
   const createFieldSet = async () => {
     const name = fieldSetName.trim();
     if (!name) return;
+    if (fieldSets.some((fieldSet) => fieldSet.name === name)) {
+      setNotice({ kind: "error", text: `字段集 ${name} 已存在` });
+      return;
+    }
     const now = Date.now();
     const fieldSet: FieldSet = { id: makeId("fieldset"), name, version: 1, fields: [], createdAt: now, updatedAt: now };
     setFieldSets((current) => [fieldSet, ...current]);
@@ -482,9 +477,10 @@ export default function ExcelWorkbench() {
   const duplicateFieldSet = async () => {
     if (!activeFieldSet) return;
     const now = Date.now();
+    const copyName = uniqueFieldSetName(`${activeFieldSet.name} 副本`, fieldSets);
     const copy: FieldSet = {
       ...activeFieldSet,
-      id: makeId("fieldset"), name: `${activeFieldSet.name} 副本`, version: 1,
+      id: makeId("fieldset"), name: copyName, version: 1,
       fields: activeFieldSet.fields.map((field) => ({ ...field, id: makeId("field") })),
       createdAt: now, updatedAt: now,
     };
@@ -496,36 +492,16 @@ export default function ExcelWorkbench() {
 
   const deleteFieldSetGroup = async () => {
     if (!fieldSetPendingDelete) return;
-    const targets = fieldSets.filter((item) => item.name === fieldSetPendingDelete.name);
     try {
-      await Promise.all(targets.map((item) => removeFieldSet(item.id)));
-      const remaining = fieldSets.filter((item) => item.name !== fieldSetPendingDelete.name);
+      await removeFieldSet(fieldSetPendingDelete.id);
+      const remaining = fieldSets.filter((item) => item.id !== fieldSetPendingDelete.id);
       setFieldSets(remaining);
-      setExpandedFieldSetGroups((current) => {
-        const next = new Set(current);
-        next.delete(fieldSetPendingDelete.name);
-        return next;
-      });
-      if (targets.some((item) => item.id === activeFieldSetId)) setActiveFieldSetId(remaining[0]?.id ?? "");
+      if (fieldSetPendingDelete.id === activeFieldSetId) setActiveFieldSetId(remaining[0]?.id ?? "");
       setNotice({ kind: "success", text: `字段集 ${fieldSetPendingDelete.name} 已删除` });
       setFieldSetPendingDelete(null);
     } catch {
       setNotice({ kind: "error", text: "字段集删除失败，请重试" });
     }
-  };
-
-  const toggleFieldSetGroup = (name: string, latestVersionId: string) => {
-    setPreviewedListFieldId(null);
-    setActiveFieldSetId((current) => {
-      const currentFieldSet = fieldSets.find((item) => item.id === current);
-      return currentFieldSet?.name === name ? current : latestVersionId;
-    });
-    setExpandedFieldSetGroups((current) => {
-      const next = new Set(current);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
-      return next;
-    });
   };
 
   const importFieldSet = async (file?: File) => {
@@ -534,9 +510,10 @@ export default function ExcelWorkbench() {
       const imported = JSON.parse(await file.text()) as FieldSet;
       if (!imported.name || !Array.isArray(imported.fields)) throw new Error("不是有效的字段集文件");
       const now = Date.now();
+      const importedName = uniqueFieldSetName(`${imported.name}（导入）`, fieldSets);
       const next: FieldSet = {
         ...imported,
-        id: makeId("fieldset"), name: `${imported.name}（导入）`,
+        id: makeId("fieldset"), name: importedName, version: 1,
         fields: imported.fields.map((field) => ({ ...field, id: makeId("field") })),
         createdAt: now, updatedAt: now,
       };
@@ -679,10 +656,6 @@ export default function ExcelWorkbench() {
   const contextCellData = contextCellTarget
     ? activeSheet.cells[contextCellTarget.row]?.[contextCellTarget.column]
     : undefined;
-  const pendingFieldSetVersionCount = fieldSetPendingDelete
-    ? fieldSets.filter((item) => item.name === fieldSetPendingDelete.name).length
-    : 0;
-
   return (
     <main
       className={`workbench-shell custom-pointer-enabled ${viewPreferences.compactGrid ? "compact-grid" : ""}`}
@@ -765,7 +738,7 @@ export default function ExcelWorkbench() {
               <div className="explorer-foot">
                 <div className="eyebrow">当前字段集</div>
                 {activeFieldSet
-                  ? <button className="fieldset-chip" onClick={() => setExplorerMode("fieldsets")}><Layers3 size={14} /> {activeFieldSet.name}<span>v{activeFieldSet.version}</span></button>
+                  ? <button className="fieldset-chip" onClick={() => setExplorerMode("fieldsets")}><Layers3 size={14} /> {activeFieldSet.name}</button>
                   : <button className="fieldset-chip empty" onClick={() => setIsFieldSetNameOpen(true)}><Plus size={14} /> 创建字段集</button>}
               </div>
             </>
@@ -774,25 +747,16 @@ export default function ExcelWorkbench() {
               <div className="panel-heading"><span>字段集库</span><button className="inline-icon" aria-label="新建字段集" onClick={() => setIsFieldSetNameOpen(true)}><Plus size={15} /></button></div>
               <div className="fieldset-tools"><button onClick={() => setIsFieldSetNameOpen(true)}><CirclePlus size={14} /> 新建</button><button onClick={() => fieldSetInputRef.current?.click()}><FileJson size={14} /> 导入</button></div>
               <div className="fieldset-library">
-                {fieldSetGroups.map((group) => {
-                  const latest = group.versions[0];
-                  const expanded = expandedFieldSetGroups.has(group.name);
-                  const activeInGroup = activeFieldSet?.name === group.name;
-                  return <div key={group.name} className={`fieldset-group ${activeInGroup ? "active" : ""}`}>
+                {fieldSets.map((fieldSet) => {
+                  const active = fieldSet.id === activeFieldSet?.id;
+                  return <div key={fieldSet.id} className={`fieldset-group ${active ? "active" : ""}`}>
                     <div className="fieldset-group-head">
-                      <button className="fieldset-group-toggle" aria-expanded={expanded} onClick={() => toggleFieldSetGroup(group.name, latest.id)}>
-                        <ChevronDown className={expanded ? "expanded" : ""} size={14} />
+                      <button className="fieldset-group-toggle fieldset-single" aria-pressed={active} onClick={() => { setPreviewedListFieldId(null); setActiveFieldSetId(fieldSet.id); }}>
                         <Layers3 size={15} />
-                        <span><strong>{group.name}</strong><small>{latest.fields.length} 个字段 · {group.versions.length} 个版本</small></span>
-                        <em>v{latest.version}</em>
+                        <span><strong>{fieldSet.name}</strong><small>{fieldSet.fields.length} 个字段 · {new Date(fieldSet.updatedAt).toLocaleDateString("zh-CN")}</small></span>
                       </button>
-                      <button className="fieldset-group-delete" aria-label={`删除字段集 ${group.name}`} onClick={() => setFieldSetPendingDelete(latest)}><Trash2 size={13} /></button>
+                      <button className="fieldset-group-delete" aria-label={`删除字段集 ${fieldSet.name}`} onClick={() => setFieldSetPendingDelete(fieldSet)}><Trash2 size={13} /></button>
                     </div>
-                    {expanded && <div className="fieldset-versions">
-                      {group.versions.map((fieldSet) => <button key={fieldSet.id} className={`fieldset-version-row ${fieldSet.id === activeFieldSet?.id ? "selected" : ""}`} onClick={() => { setPreviewedListFieldId(null); setActiveFieldSetId(fieldSet.id); }}>
-                        <span>版本 {fieldSet.version}</span><small>{fieldSet.fields.length} 个字段</small><time>{new Date(fieldSet.updatedAt).toLocaleDateString("zh-CN")}</time>
-                      </button>)}
-                    </div>}
                   </div>;
                 })}
                 {fieldSets.length === 0 && <button className="empty-fieldsets" onClick={() => setIsFieldSetNameOpen(true)}><Layers3 size={20} /><strong>还没有字段集</strong><span>新建一套可复用字段规则</span></button>}
@@ -849,7 +813,7 @@ export default function ExcelWorkbench() {
 
         <aside className="variable-panel">
           <div className="variable-head">
-            <div><span className="eyebrow">字段集</span><select className="fieldset-select" value={activeFieldSet?.id ?? ""} onChange={(event) => { setPreviewedListFieldId(null); setActiveFieldSetId(event.target.value); }} aria-label="选择字段集">{fieldSets.length === 0 && <option value="">尚未创建字段集</option>}{fieldSets.map((fieldSet) => <option key={fieldSet.id} value={fieldSet.id}>{fieldSet.name} · v{fieldSet.version}</option>)}</select></div>
+            <div><span className="eyebrow">字段集</span><select className="fieldset-select" value={activeFieldSet?.id ?? ""} onChange={(event) => { setPreviewedListFieldId(null); setActiveFieldSetId(event.target.value); }} aria-label="选择字段集">{fieldSets.length === 0 && <option value="">尚未创建字段集</option>}{fieldSets.map((fieldSet) => <option key={fieldSet.id} value={fieldSet.id}>{fieldSet.name}</option>)}</select></div>
             <button className="icon-button" aria-label="新建字段" onClick={openCreateField}><Plus size={17} /></button>
           </div>
           <div className="target-binding"><Link2 size={13} /><span>应用到</span><select value={boundSheet.id} onChange={(event) => { setPreviewedListFieldId(null); setBoundSheetId(event.target.value); }} aria-label="字段集目标工作表">{workbook.sheets.map((sheet) => <option key={sheet.id} value={sheet.id}>{sheet.name}</option>)}</select>{boundSheet.id !== activeSheet.id && <button aria-label="应用到当前工作表" onClick={() => { setPreviewedListFieldId(null); setBoundSheetId(activeSheet.id); }}>当前</button>}</div>
@@ -928,7 +892,7 @@ export default function ExcelWorkbench() {
         <section className="fieldset-delete-dialog" role="alertdialog" aria-modal="true" aria-labelledby="fieldset-delete-title" aria-describedby="fieldset-delete-description">
           <div className="delete-dialog-icon"><Trash2 size={20} /></div>
           <div><span className="eyebrow">删除字段集</span><h2 id="fieldset-delete-title">删除“{fieldSetPendingDelete.name}”？</h2></div>
-          <p id="fieldset-delete-description">该字段集的 {pendingFieldSetVersionCount} 个本机版本都会被删除，操作无法撤销。工作簿和其他字段集不会受到影响。</p>
+          <p id="fieldset-delete-description">该字段集会从本机删除，操作无法撤销。工作簿和其他字段集不会受到影响。</p>
           <footer><button className="secondary" onClick={() => setFieldSetPendingDelete(null)}>取消</button><button className="danger-primary" onClick={() => void deleteFieldSetGroup()}><Trash2 size={14} /> 确认删除</button></footer>
         </section>
       </div>}
@@ -957,7 +921,7 @@ export default function ExcelWorkbench() {
 
       {dialog && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDialog(null); }}>
         <section className="field-dialog formula-dialog" role="dialog" aria-modal="true" aria-labelledby="field-dialog-title">
-          <header><div><span className="eyebrow">{dialog.mode === "create" ? "新建字段" : "编辑并创建新版本"}</span><h2 id="field-dialog-title">公式编辑器</h2></div><button aria-label="关闭" onClick={() => setDialog(null)}><X size={18} /></button></header>
+          <header><div><span className="eyebrow">{dialog.mode === "create" ? "新建字段" : "编辑字段"}</span><h2 id="field-dialog-title">公式编辑器</h2></div><button aria-label="关闭" onClick={() => setDialog(null)}><X size={18} /></button></header>
 
           <div className="formula-dialog-meta">
             <div className="field-type-control"><span>字段类型</span><div className="segmented" role="group" aria-label="字段类型"><button aria-keyshortcuts="Alt+1" title="切换为 List（Alt+1）" className={draft.type === "list" ? "active" : ""} onClick={() => { setFormulaContextHelp(null); setDraft((current) => ({ ...current, type: "list" })); }}><span>List</span><kbd>Alt+1</kbd></button><button aria-keyshortcuts="Alt+2" title="切换为 Number（Alt+2）" className={draft.type === "number" ? "active" : ""} onClick={() => { setFormulaContextHelp(null); setDraft((current) => ({ ...current, type: "number" })); }}><span>Number</span><kbd>Alt+2</kbd></button></div></div>
@@ -1006,7 +970,7 @@ export default function ExcelWorkbench() {
                   : <div className="preview-empty">输入公式后将在这里显示结果</div>}
           </section>
 
-          <footer><span className="dialog-save-note">保存后会为字段集创建一个新版本</span><button className="secondary" onClick={() => setDialog(null)}>取消</button><button className="primary" disabled={!canSubmitDraft} onClick={() => void submitField()}><Save size={14} /> 保存为新版本</button></footer>
+          <footer><span className="dialog-save-note">保存后直接更新当前字段集</span><button className="secondary" onClick={() => setDialog(null)}>取消</button><button className="primary" disabled={!canSubmitDraft} onClick={() => void submitField()}><Save size={14} /> 保存字段</button></footer>
         </section>
       </div>}
 

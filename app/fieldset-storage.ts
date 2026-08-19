@@ -35,11 +35,35 @@ const databasePromise = typeof window === "undefined"
       },
     });
 
+export function collapseFieldSetVersions(fieldSets: FieldSet[]): { fieldSets: FieldSet[]; obsoleteIds: string[] } {
+  const selectedByName = new Map<string, FieldSet>();
+  for (const fieldSet of fieldSets) {
+    const selected = selectedByName.get(fieldSet.name);
+    if (!selected || fieldSet.version > selected.version || (fieldSet.version === selected.version && fieldSet.updatedAt > selected.updatedAt)) {
+      selectedByName.set(fieldSet.name, fieldSet);
+    }
+  }
+  const selectedIds = new Set([...selectedByName.values()].map((fieldSet) => fieldSet.id));
+  return {
+    fieldSets: [...selectedByName.values()]
+      .map((fieldSet) => ({ ...fieldSet, version: 1 }))
+      .sort((left, right) => right.updatedAt - left.updatedAt),
+    obsoleteIds: fieldSets.filter((fieldSet) => !selectedIds.has(fieldSet.id)).map((fieldSet) => fieldSet.id),
+  };
+}
+
 export async function loadFieldSets(): Promise<FieldSet[]> {
   const database = await databasePromise;
   if (!database) return [];
   const all = await database.getAllFromIndex("fieldsets", "by-updated");
-  return all.reverse();
+  const collapsed = collapseFieldSetVersions(all);
+  const transaction = database.transaction("fieldsets", "readwrite");
+  const writes = [
+    ...collapsed.obsoleteIds.map((id) => transaction.store.delete(id)),
+    ...collapsed.fieldSets.map((fieldSet) => transaction.store.put(fieldSet)),
+  ];
+  await Promise.all([...writes, transaction.done]);
+  return collapsed.fieldSets;
 }
 
 export async function persistFieldSet(fieldSet: FieldSet): Promise<void> {

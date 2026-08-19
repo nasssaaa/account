@@ -9,9 +9,19 @@
   --muted: #858585;
   --blue: #1689d8;
   --green: #89d185;
+  --scroll-thumb: rgba(121, 121, 121, .48);
+  --scroll-thumb-hover: rgba(157, 157, 157, .72);
+  --scroll-thumb-active: rgba(22, 137, 216, .82);
 }
 
-* { box-sizing: border-box; }
+* { box-sizing: border-box; scrollbar-color: var(--scroll-thumb) transparent; scrollbar-width: thin; }
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { min-height: 36px; border: 2px solid transparent; border-radius: 999px; background: var(--scroll-thumb); background-clip: content-box; }
+*::-webkit-scrollbar-thumb:hover { background-color: var(--scroll-thumb-hover); }
+*::-webkit-scrollbar-thumb:active { background-color: var(--scroll-thumb-active); }
+*::-webkit-scrollbar-corner { background: transparent; }
+*::-webkit-scrollbar-button { width: 0; height: 0; display: none; }
 html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); }
 body { font-family: var(--font-geist-sans), "Microsoft YaHei", sans-serif; overflow: hidden; }
 button { color: inherit; font: inherit; }
@@ -221,6 +231,11 @@ button { color: inherit; font: inherit; }
 .formula-editor-heading small { color: #777; font-size: 9px; }
 .monaco-formula-shell { min-width: 0; min-height: 248px; display: grid; grid-template-rows: minmax(0, 1fr) 25px; background: #1b1b1c; }
 .monaco-formula-editor { width: 100%; min-height: 223px; }
+.monaco-formula-editor .monaco-scrollable-element > .scrollbar { opacity: .46; transition: opacity .16s ease; }
+.monaco-formula-editor:hover .monaco-scrollable-element > .scrollbar { opacity: .9; }
+.monaco-formula-editor .monaco-scrollable-element > .scrollbar > .slider { border-radius: 999px; background: var(--scroll-thumb) !important; }
+.monaco-formula-editor .monaco-scrollable-element > .scrollbar > .slider:hover { background: var(--scroll-thumb-hover) !important; }
+.monaco-formula-editor .monaco-scrollable-element > .scrollbar > .slider.active { background: var(--scroll-thumb-active) !important; }
 .formula-editor-status { padding: 0 9px; display: flex; align-items: center; justify-content: flex-end; gap: 14px; border-top: 1px solid #303030; color: #666; font: 8px var(--font-geist-mono); }
 .formula-help-panel { min-width: 0; padding: 11px; display: flex; flex-direction: column; gap: 8px; border-left: 1px solid #3b3b3b; background: #202021; overflow: auto; }
 .formula-help-title { padding-bottom: 8px; display: flex; align-items: center; gap: 6px; border-bottom: 1px solid #353535; color: #999; font-size: 9px; letter-spacing: .06em; text-transform: uppercase; }

@@ -264,7 +264,13 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
         fixedOverflowWidgets: true,
         overviewRulerLanes: 0,
         hideCursorInOverviewRuler: true,
-        scrollbar: { verticalScrollbarSize: 8, horizontalScrollbarSize: 8 },
+        scrollbar: {
+          verticalScrollbarSize: 10,
+          verticalSliderSize: 6,
+          horizontalScrollbarSize: 10,
+          horizontalSliderSize: 6,
+          useShadows: false,
+        },
         renderLineHighlight: "line",
         contextmenu: false,
       });

@@ -1,11 +1,16 @@
 "use client";
 
 import {
-  AlertCircle, Braces, Check, ChevronDown, CirclePlus, Copy, FileJson,
-  FileSpreadsheet, FolderOpen, FunctionSquare, Layers3, Link2, MoreHorizontal,
-  PanelRight, Plus, Save, Search, Settings, TableProperties, Trash2, X,
+  AlertCircle, Braces, Check, ChevronDown, CirclePlus, Clipboard, Copy, FileJson,
+  FilePlus2, FileSpreadsheet, FolderOpen, FunctionSquare, Layers3, Link2,
+  MoreHorizontal, PanelRight, Pencil, Plus, Save, Search, Settings,
+  TableProperties, Trash2, X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect, useMemo, useRef, useState,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import type { FieldDefinition, FieldSet, FieldType, ParsedWorkbook } from "./domain";
 import { loadFieldSets, persistFieldSet, removeFieldSet } from "./fieldset-storage";
 import { evaluateFieldSet, indexToColumn } from "./formula-engine";
@@ -14,11 +19,26 @@ import { parseExcelFile } from "./workbook-parser";
 
 interface FieldDraft { name: string; type: FieldType; formula: string; }
 interface FieldDialogState { mode: "create" | "edit"; fieldId?: string; }
+type CursorMode = "default" | "action" | "cell" | "text";
+type ContextTarget =
+  | { kind: "workspace" }
+  | { kind: "cell"; row: number; column: number }
+  | { kind: "field"; fieldId: string };
+interface ContextMenuState { x: number; y: number; target: ContextTarget; }
+interface ClickPulse { id: number; x: number; y: number; button: "left" | "right"; }
 const emptyDraft: FieldDraft = { name: "", type: "list", formula: "" };
 
 function makeId(prefix: string): string { return `${prefix}-${crypto.randomUUID()}`; }
 function formatNumber(value: number): string {
   return new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 6 }).format(value);
+}
+
+function getCursorMode(target: EventTarget | null): CursorMode {
+  if (!(target instanceof Element)) return "default";
+  if (target.closest("input, textarea, [contenteditable='true']")) return "text";
+  if (target.closest("td[data-cell-row]")) return "cell";
+  if (target.closest("button, a, select, label")) return "action";
+  return "default";
 }
 
 function downloadFieldSet(fieldSet: FieldSet) {
@@ -45,8 +65,14 @@ export default function ExcelWorkbench() {
   const [isImporting, setIsImporting] = useState(false);
   const [isFieldSetNameOpen, setIsFieldSetNameOpen] = useState(false);
   const [fieldSetName, setFieldSetName] = useState("");
+  const [cursorMode, setCursorMode] = useState<CursorMode>("default");
+  const [pressedButton, setPressedButton] = useState<"left" | "right" | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [clickPulse, setClickPulse] = useState<ClickPulse | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fieldSetInputRef = useRef<HTMLInputElement>(null);
+  const cursorRef = useRef<HTMLDivElement>(null);
+  const cursorModeRef = useRef<CursorMode>("default");
 
   useEffect(() => {
     let cancelled = false;
@@ -67,6 +93,21 @@ export default function ExcelWorkbench() {
     const timer = window.setTimeout(() => setNotice(null), 4200);
     return () => window.clearTimeout(timer);
   }, [notice]);
+
+  useEffect(() => {
+    const releasePointer = () => setPressedButton(null);
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setContextMenu(null);
+    };
+    window.addEventListener("pointerup", releasePointer);
+    window.addEventListener("blur", releasePointer);
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      window.removeEventListener("pointerup", releasePointer);
+      window.removeEventListener("blur", releasePointer);
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, []);
 
   const activeSheet = workbook.sheets.find((sheet) => sheet.id === activeSheetId) ?? workbook.sheets[0];
   const boundSheet = workbook.sheets.find((sheet) => sheet.id === boundSheetId) ?? workbook.sheets[0];
@@ -205,14 +246,139 @@ export default function ExcelWorkbench() {
     }
   };
 
+  const handlePointerMove = (event: ReactPointerEvent<HTMLElement>) => {
+    const cursor = cursorRef.current;
+    if (cursor) {
+      cursor.style.left = `${event.clientX}px`;
+      cursor.style.top = `${event.clientY}px`;
+      cursor.dataset.visible = "true";
+    }
+    const nextMode = getCursorMode(event.target);
+    if (nextMode !== cursorModeRef.current) {
+      cursorModeRef.current = nextMode;
+      setCursorMode(nextMode);
+    }
+  };
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLElement>) => {
+    const button = event.button === 0 ? "left" : event.button === 2 ? "right" : null;
+    if (!button) return;
+    setPressedButton(button);
+    const id = Date.now();
+    setClickPulse({ id, x: event.clientX, y: event.clientY, button });
+    window.setTimeout(() => {
+      setClickPulse((current) => current?.id === id ? null : current);
+    }, 460);
+    const target = event.target instanceof Element ? event.target : null;
+    if (button === "left" && !target?.closest(".custom-context-menu")) setContextMenu(null);
+  };
+
+  const handleContextMenu = (event: ReactMouseEvent<HTMLElement>) => {
+    event.preventDefault();
+    const target = event.target instanceof Element ? event.target : null;
+    const cellElement = target?.closest<HTMLElement>("td[data-cell-row][data-cell-column]");
+    const fieldElement = target?.closest<HTMLElement>("[data-field-id]");
+    let contextTarget: ContextTarget = { kind: "workspace" };
+    if (cellElement) {
+      const row = Number(cellElement.dataset.cellRow);
+      const column = Number(cellElement.dataset.cellColumn);
+      contextTarget = { kind: "cell", row, column };
+      setSelectedCell({ row, column });
+    } else if (fieldElement?.dataset.fieldId) {
+      contextTarget = { kind: "field", fieldId: fieldElement.dataset.fieldId };
+    }
+    const menuWidth = 244;
+    const menuHeight = contextTarget.kind === "workspace" ? 222 : 236;
+    setContextMenu({
+      x: Math.max(8, Math.min(event.clientX, window.innerWidth - menuWidth - 8)),
+      y: Math.max(8, Math.min(event.clientY, window.innerHeight - menuHeight - 8)),
+      target: contextTarget,
+    });
+  };
+
+  const copyText = async (value: string, successText: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      const textarea = document.createElement("textarea");
+      textarea.value = value;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      textarea.remove();
+    }
+    setNotice({ kind: "success", text: successText });
+  };
+
+  const uniqueFieldName = (base: string) => {
+    if (!activeFieldSet?.fields.some((field) => field.name === base)) return base;
+    let suffix = 2;
+    while (activeFieldSet.fields.some((field) => field.name === `${base}_${suffix}`)) suffix += 1;
+    return `${base}_${suffix}`;
+  };
+
+  const openFieldFromCell = (type: FieldType, row: number, column: number) => {
+    const address = `${indexToColumn(column)}${row + 1}`;
+    setDraft({
+      name: uniqueFieldName(`${type}_${address.toLowerCase()}`),
+      type,
+      formula: type === "list" ? `${address}:${address}` : address,
+    });
+    setDialog({ mode: "create" });
+    setContextMenu(null);
+  };
+
+  const openNumberFromField = (field: FieldDefinition) => {
+    setDraft({
+      name: uniqueFieldName(`${field.name}_result`),
+      type: "number",
+      formula: field.type === "list" ? `sum(${field.name})` : field.name,
+    });
+    setDialog({ mode: "create" });
+    setContextMenu(null);
+  };
+
   const displayColumnCount = Math.min(Math.max(activeSheet.colCount, 5), 30);
   const displayRowCount = Math.min(Math.max(activeSheet.rowCount, 28), 300);
   const successCount = activeFieldSet?.fields.filter((field) => !results.get(field.id)?.error).length ?? 0;
+  const contextFieldId = contextMenu?.target.kind === "field" ? contextMenu.target.fieldId : undefined;
+  const contextField = contextFieldId
+    ? activeFieldSet?.fields.find((field) => field.id === contextFieldId)
+    : undefined;
+  const contextCellTarget = contextMenu?.target.kind === "cell" ? contextMenu.target : undefined;
+  const contextCellAddress = contextCellTarget
+    ? `${indexToColumn(contextCellTarget.column)}${contextCellTarget.row + 1}`
+    : undefined;
+  const contextCellData = contextCellTarget
+    ? activeSheet.cells[contextCellTarget.row]?.[contextCellTarget.column]
+    : undefined;
 
   return (
-    <main className="workbench-shell" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void importWorkbook(event.dataTransfer.files[0]); }}>
+    <main
+      className="workbench-shell custom-pointer-enabled"
+      onPointerMove={handlePointerMove}
+      onPointerEnter={(event) => {
+        if (cursorRef.current) cursorRef.current.dataset.visible = "true";
+        handlePointerMove(event);
+      }}
+      onPointerLeave={() => { if (cursorRef.current) cursorRef.current.dataset.visible = "false"; }}
+      onPointerDown={handlePointerDown}
+      onContextMenu={handleContextMenu}
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => { event.preventDefault(); void importWorkbook(event.dataTransfer.files[0]); }}
+    >
       <input ref={fileInputRef} className="visually-hidden" type="file" accept=".xlsx,.xls" onChange={(event) => void importWorkbook(event.target.files?.[0])} />
       <input ref={fieldSetInputRef} className="visually-hidden" type="file" accept=".json" onChange={(event) => void importFieldSet(event.target.files?.[0])} />
+      <div ref={cursorRef} className={`custom-cursor mode-${cursorMode} ${pressedButton ? `pressed-${pressedButton}` : ""}`} data-visible="false" aria-hidden="true">
+        <span className="cursor-cross horizontal" />
+        <span className="cursor-cross vertical" />
+        <span className="cursor-core" />
+        <span className="cursor-ring" />
+        <span className="cursor-button-label">{pressedButton === "left" ? "L" : pressedButton === "right" ? "R" : ""}</span>
+      </div>
+      {clickPulse && <span key={clickPulse.id} className={`pointer-pulse ${clickPulse.button}`} style={{ left: clickPulse.x, top: clickPulse.y }} aria-hidden="true" />}
 
       <header className="titlebar">
         <div className="brand-mark"><TableProperties size={16} /></div>
@@ -276,7 +442,7 @@ export default function ExcelWorkbench() {
                   <tr key={row}><th className="row-number">{row + 1}</th>{Array.from({ length: displayColumnCount }, (__, column) => {
                     const cell = activeSheet.cells[row]?.[column];
                     const selected = selectedCell.row === row && selectedCell.column === column;
-                    return <td key={column} className={`${selected ? "active-cell" : ""} ${typeof cell?.value === "number" ? "numeric" : ""} ${cell?.error ? "error-cell" : ""}`} onClick={() => setSelectedCell({ row, column })} title={cell?.formula ? `=${cell.formula}` : cell?.error}>{cell?.display ?? ""}</td>;
+                    return <td key={column} data-cell-row={row} data-cell-column={column} className={`${selected ? "active-cell" : ""} ${typeof cell?.value === "number" ? "numeric" : ""} ${cell?.error ? "error-cell" : ""}`} onClick={() => setSelectedCell({ row, column })}>{cell?.display ?? ""}</td>;
                   })}</tr>
                 ))}
               </tbody>
@@ -294,12 +460,12 @@ export default function ExcelWorkbench() {
             <div><span className="eyebrow">字段集</span><select className="fieldset-select" value={activeFieldSet?.id ?? ""} onChange={(event) => setActiveFieldSetId(event.target.value)} aria-label="选择字段集">{fieldSets.map((fieldSet) => <option key={fieldSet.id} value={fieldSet.id}>{fieldSet.name} · v{fieldSet.version}</option>)}</select></div>
             <button className="icon-button" aria-label="新建字段" onClick={openCreateField}><Plus size={17} /></button>
           </div>
-          <div className="target-binding"><Link2 size={13} /><span>应用到</span><select value={boundSheet.id} onChange={(event) => setBoundSheetId(event.target.value)} aria-label="字段集目标工作表">{workbook.sheets.map((sheet) => <option key={sheet.id} value={sheet.id}>{sheet.name}</option>)}</select>{boundSheet.id !== activeSheet.id && <button title="应用到当前工作表" onClick={() => setBoundSheetId(activeSheet.id)}>当前</button>}</div>
+          <div className="target-binding"><Link2 size={13} /><span>应用到</span><select value={boundSheet.id} onChange={(event) => setBoundSheetId(event.target.value)} aria-label="字段集目标工作表">{workbook.sheets.map((sheet) => <option key={sheet.id} value={sheet.id}>{sheet.name}</option>)}</select>{boundSheet.id !== activeSheet.id && <button aria-label="应用到当前工作表" onClick={() => setBoundSheetId(activeSheet.id)}>当前</button>}</div>
           <div className="field-list">
             {activeFieldSet?.fields.map((field) => {
               const result = results.get(field.id);
               return (
-                <article key={field.id} className={`field-card ${field.type === "number" && !result?.error ? "result-card" : ""} ${result?.error ? "field-error" : ""}`}>
+                <article key={field.id} data-field-id={field.id} className={`field-card ${field.type === "number" && !result?.error ? "result-card" : ""} ${result?.error ? "field-error" : ""}`}>
                   <div className="field-title"><span className={`type-pill ${field.type}`}>{field.type.toUpperCase()}</span><button className="field-name" onClick={() => openEditField(field)}>{field.name}</button><button className="field-delete" aria-label={`删除 ${field.name}`} onClick={() => void deleteField(field.id)}><Trash2 size={13} /></button></div>
                   <button className="formula-preview" onClick={() => openEditField(field)}><code>{field.formula}</code></button>
                   {result?.error ? <div className="field-error-message"><AlertCircle size={12} /> {result.error}</div>
@@ -316,6 +482,52 @@ export default function ExcelWorkbench() {
       </section>
 
       {notice && <div className={`toast ${notice.kind}`}><span>{notice.kind === "error" ? <AlertCircle size={15} /> : <Check size={15} />}</span>{notice.text}<button onClick={() => setNotice(null)}><X size={14} /></button></div>}
+
+      {contextMenu && <section
+        className="custom-context-menu"
+        role="menu"
+        aria-label="自定义右键菜单"
+        style={{ left: contextMenu.x, top: contextMenu.y }}
+        onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}
+      >
+        <header>
+          <span>{contextMenu.target.kind === "cell" ? "单元格" : contextMenu.target.kind === "field" ? "字段" : "工作台"}</span>
+          <strong>{contextCellAddress ?? contextField?.name ?? workbook.name}</strong>
+        </header>
+        <div className="context-menu-items">
+          {contextMenu.target.kind === "cell" && <>
+            <button role="menuitem" onClick={() => {
+              const content = contextCellData?.formula ? `=${contextCellData.formula}` : contextCellData?.display ?? "";
+              void copyText(content, `已复制 ${contextCellAddress} 的内容`);
+              setContextMenu(null);
+            }}><Clipboard size={14} /><span>复制单元格内容</span><kbd>Ctrl+C</kbd></button>
+            <button role="menuitem" onClick={() => {
+              void copyText(contextCellAddress ?? "", `已复制地址 ${contextCellAddress}`);
+              setContextMenu(null);
+            }}><Copy size={14} /><span>复制单元格地址</span></button>
+            <div className="context-separator" />
+            <button role="menuitem" onClick={() => { if (contextCellTarget) openFieldFromCell("list", contextCellTarget.row, contextCellTarget.column); }}><FilePlus2 size={14} /><span>从此单元格新建 List</span></button>
+            <button role="menuitem" onClick={() => { if (contextCellTarget) openFieldFromCell("number", contextCellTarget.row, contextCellTarget.column); }}><FunctionSquare size={14} /><span>从此单元格新建 Number</span></button>
+          </>}
+
+          {contextMenu.target.kind === "field" && contextField && <>
+            <button role="menuitem" onClick={() => { openEditField(contextField); setContextMenu(null); }}><Pencil size={14} /><span>编辑字段</span></button>
+            <button role="menuitem" onClick={() => { void copyText(contextField.formula, `已复制 ${contextField.name} 的公式`); setContextMenu(null); }}><Clipboard size={14} /><span>复制计算公式</span></button>
+            <button role="menuitem" onClick={() => openNumberFromField(contextField)}><FunctionSquare size={14} /><span>基于此字段新建 Number</span></button>
+            <div className="context-separator" />
+            <button className="danger" role="menuitem" onClick={() => { void deleteField(contextField.id); setContextMenu(null); }}><Trash2 size={14} /><span>删除字段</span></button>
+          </>}
+
+          {contextMenu.target.kind === "workspace" && <>
+            <button role="menuitem" onClick={() => { fileInputRef.current?.click(); setContextMenu(null); }}><FolderOpen size={14} /><span>导入 Excel</span></button>
+            <button role="menuitem" onClick={() => { openCreateField(); setContextMenu(null); }}><Plus size={14} /><span>新建字段</span></button>
+            <div className="context-separator" />
+            <button role="menuitem" onClick={() => { setIsFieldSetNameOpen(true); setContextMenu(null); }}><Layers3 size={14} /><span>新建字段集</span></button>
+            <button role="menuitem" onClick={() => { setExplorerMode("fieldsets"); setContextMenu(null); }}><Braces size={14} /><span>打开字段集库</span></button>
+          </>}
+        </div>
+        <footer><span>ESC 关闭</span><span className="mouse-hint"><i /> 自定义右键</span></footer>
+      </section>}
 
       {dialog && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDialog(null); }}>
         <section className="field-dialog" role="dialog" aria-modal="true" aria-labelledby="field-dialog-title">

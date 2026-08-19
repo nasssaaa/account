@@ -821,10 +821,10 @@ export default function ExcelWorkbench() {
               ))}</div>}
               {savedWorkbooks.length > 0 && <div className="saved-workbooks">
                 <div className="saved-workbooks-label"><span>本机工作簿</span><small>{savedWorkbooks.length} 个</small></div>
-                {savedWorkbooks.slice(0, 6).map((record) => <div key={record.id} className={`saved-workbook-row ${record.id === workbook.id ? "current" : ""}`}>
-                  <button className="saved-workbook-open" onClick={() => openSavedWorkbook(record)}><Save size={13} /><span>{record.workbook.name}</span><small>{record.workbook.sheets.length} 表</small></button>
-                  <button className="saved-workbook-delete" aria-label={`从本机移除 ${record.workbook.name}`} onClick={() => void deleteSavedWorkbook(record)}><X size={12} /></button>
-                </div>)}
+                <div className="saved-workbooks-list">{savedWorkbooks.map((record) => <div key={record.id} className={`saved-workbook-row ${record.id === workbook.id ? "current" : ""}`}>
+                    <button className="saved-workbook-open" onClick={() => openSavedWorkbook(record)}><Save size={13} /><span>{record.workbook.name}</span><small>{record.workbook.sheets.length} 表</small></button>
+                    <button className="saved-workbook-delete" aria-label={`从本机移除 ${record.workbook.name}`} onClick={() => void deleteSavedWorkbook(record)}><X size={12} /></button>
+                  </div>)}</div>
               </div>}
               <div className="explorer-foot">
                 <div className="eyebrow">当前字段集</div>

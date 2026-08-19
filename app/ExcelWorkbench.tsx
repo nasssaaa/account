@@ -715,7 +715,7 @@ export default function ExcelWorkbench() {
             <>
               <div className="panel-heading"><span>公式参考</span><FunctionSquare size={15} /></div>
               <div className="formula-reference">
-                <section><span className="type-pill list">LIST</span><strong>动态列表</strong><code>start(C, value is number):end(C, value is number)</code><small>定位一列中符合条件的起止单元格</small></section>
+                <section><span className="type-pill list">LIST</span><strong>动态列表</strong><code>F2:end(C, value is number)</code><small>start/end 返回单元格，可与固定单元格自由组合</small></section>
                 <section><span className="type-pill list">LIST</span><strong>固定区域</strong><code>A1:A10</code><small>也支持离散列表 (A1,A3,C5)</small></section>
                 <section><span className="type-pill number">NUMBER</span><strong>列表聚合</strong><code>sum(income) - sum(cost)</code><small>支持 sum、average、count、min、max</small></section>
                 <section><span className="type-pill number">NUMBER</span><strong>字段运算</strong><code>revenue * rate + adjustment</code><small>Number 字段之间支持 + - * / 和括号</small></section>
@@ -873,7 +873,7 @@ export default function ExcelWorkbench() {
           <div className="field-type-control"><span>字段类型</span><div className="segmented" role="group" aria-label="字段类型"><button className={draft.type === "list" ? "active" : ""} onClick={() => setDraft((current) => ({ ...current, type: "list" }))}>List</button><button className={draft.type === "number" ? "active" : ""} onClick={() => setDraft((current) => ({ ...current, type: "number" }))}>Number</button></div></div>
           <label>字段名称<input value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} placeholder={draft.type === "list" ? "例如 income" : "例如 total"} /></label>
           <label>计算公式<textarea value={draft.formula} onChange={(event) => setDraft((current) => ({ ...current, formula: event.target.value }))} placeholder={draft.type === "list" ? "start(C, value is number):end(C, value is number)" : "sum(income) - sum(cost)"} /></label>
-          <div className="syntax-help">{draft.type === "list" ? "支持 A1:A10、start/end、filter(A:A, condition) 和 (A1,A3)" : "支持 + - * /、括号、sum、average、count、min、max 和字段引用"}</div>
+          <div className="syntax-help">{draft.type === "list" ? "支持 A1:A10、F2:end(C, condition)、start(C, condition):F20、filter(A:A, condition) 和 (A1,A3)" : "支持 + - * /、括号、sum、average、count、min、max 和字段引用"}</div>
           <footer><button className="secondary" onClick={() => setDialog(null)}>取消</button><button className="primary" onClick={() => void submitField()}><Save size={14} /> 保存为新版本</button></footer>
         </section>
       </div>}

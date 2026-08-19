@@ -34,3 +34,13 @@ test("accepts the original legacy non-null condition wording", () => {
   assert.equal(list.addresses[0], "A1");
   assert.equal(list.addresses.at(-1), "A8");
 });
+
+test("treats start and end as cell endpoints in mixed ranges", () => {
+  const list = resolveList("F2:end(C, value is number)", salesSheet);
+  assert.equal(list.addresses[0], "C2");
+  assert.equal(list.addresses.at(-1), "F8");
+  assert.equal(list.addresses.length, 28);
+
+  const reverse = resolveList("start(C, value is number):F8", salesSheet);
+  assert.deepEqual(reverse.addresses, list.addresses);
+});

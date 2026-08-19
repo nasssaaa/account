@@ -91,35 +91,66 @@ function makeRange(
   return { kind: "list", addresses, values };
 }
 
+interface CellReference { row: number; column: number; }
+
+function splitTopLevelRange(source: string): [string, string] | null {
+  let depth = 0;
+  let quote: "'" | '"' | null = null;
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index];
+    if (quote) {
+      if (character === quote && source[index - 1] !== "\\") quote = null;
+      continue;
+    }
+    if (character === "'" || character === '"') {
+      quote = character;
+      continue;
+    }
+    if (character === "(") depth += 1;
+    else if (character === ")") depth = Math.max(0, depth - 1);
+    else if (character === ":" && depth === 0) {
+      return [source.slice(0, index).trim(), source.slice(index + 1).trim()];
+    }
+  }
+  return null;
+}
+
+function resolveRangeEndpoint(source: string, sheet: ParsedSheet): CellReference {
+  const fixed = source.match(/^([A-Z]+)(\d+)$/i);
+  if (fixed) {
+    const column = columnToIndex(fixed[1]);
+    const row = Number(fixed[2]) - 1;
+    if (row < 0) throw new Error("单元格行号必须从 1 开始");
+    return { row, column };
+  }
+
+  const dynamic = source.match(/^(start|end)\(\s*([A-Z]+)\s*,\s*(.+)\)$/i);
+  if (!dynamic) throw new Error(`无效的列表范围端点：${source}`);
+  const direction = dynamic[1].toLowerCase();
+  const columnName = dynamic[2].toUpperCase();
+  const column = columnToIndex(columnName);
+  if (column >= sheet.colCount) throw new Error(`工作表中不存在 ${columnName} 列`);
+
+  if (direction === "start") {
+    for (let row = 0; row < sheet.rowCount; row += 1) {
+      if (matchesCondition(valueAt(sheet, row, column), dynamic[3])) return { row, column };
+    }
+  } else {
+    for (let row = sheet.rowCount - 1; row >= 0; row -= 1) {
+      if (matchesCondition(valueAt(sheet, row, column), dynamic[3])) return { row, column };
+    }
+  }
+  throw new Error(`${dynamic[1]}(${columnName}, ...) 没有找到符合条件的单元格`);
+}
+
 export function resolveList(formula: string, sheet: ParsedSheet): ListValue {
   const source = formula.trim().replace(/;$/, "").trim();
 
-  const dynamic = source.match(
-    /^start\(\s*([A-Z]+)\s*,\s*(.+)\)\s*:\s*end\(\s*([A-Z]+)\s*,\s*(.+)\)$/i,
-  );
-  if (dynamic) {
-    const [, startColumnName, startCondition, endColumnName, endCondition] = dynamic;
-    const startColumn = columnToIndex(startColumnName);
-    const endColumn = columnToIndex(endColumnName);
-    if (startColumn !== endColumn) throw new Error("第一期 start/end 需要位于同一列");
-    if (startColumn >= sheet.colCount) throw new Error(`工作表中不存在 ${startColumnName.toUpperCase()} 列`);
-
-    let first = -1;
-    let last = -1;
-    for (let row = 0; row < sheet.rowCount; row += 1) {
-      if (matchesCondition(valueAt(sheet, row, startColumn), startCondition)) {
-        first = row;
-        break;
-      }
-    }
-    for (let row = sheet.rowCount - 1; row >= 0; row -= 1) {
-      if (matchesCondition(valueAt(sheet, row, endColumn), endCondition)) {
-        last = row;
-        break;
-      }
-    }
-    if (first < 0 || last < 0 || first > last) throw new Error("没有找到符合 start/end 条件的单元格");
-    return makeRange(sheet, first, startColumn, last, endColumn);
+  const endpointRange = splitTopLevelRange(source);
+  if (endpointRange) {
+    const start = resolveRangeEndpoint(endpointRange[0], sheet);
+    const end = resolveRangeEndpoint(endpointRange[1], sheet);
+    return makeRange(sheet, start.row, start.column, end.row, end.column);
   }
 
   const filtered = source.match(/^filter\(\s*([A-Z]+):\1\s*,\s*(.+)\)$/i);
@@ -138,16 +169,6 @@ export function resolveList(formula: string, sheet: ParsedSheet): ListValue {
     return { kind: "list", addresses, values };
   }
 
-  const range = source.match(/^([A-Z]+)(\d+)\s*:\s*([A-Z]+)(\d+)$/i);
-  if (range) {
-    const startColumn = columnToIndex(range[1]);
-    const startRow = Number(range[2]) - 1;
-    const endColumn = columnToIndex(range[3]);
-    const endRow = Number(range[4]) - 1;
-    if (startRow < 0 || endRow < 0) throw new Error("单元格行号必须从 1 开始");
-    return makeRange(sheet, startRow, startColumn, endRow, endColumn);
-  }
-
   const discrete = source.match(/^\(([^)]+)\)$/);
   if (discrete) {
     const addresses = discrete[1].split(",").map((item) => item.trim().toUpperCase());
@@ -159,7 +180,7 @@ export function resolveList(formula: string, sheet: ParsedSheet): ListValue {
     return { kind: "list", addresses, values };
   }
 
-  throw new Error("列表公式需要使用 A1:A10、start(...):end(...)、filter(...) 或离散单元格列表");
+  throw new Error("列表公式需要使用 A1:A10、固定单元格与 start/end 的组合、filter(...) 或离散单元格列表");
 }
 
 type ExpressionValue = number | ListValue;

@@ -11,8 +11,15 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import {
+  normalizeSelection, selectionAddress, selectionIncludes, selectionSize, selectionToTsv,
+  type CellSelection,
+} from "./cell-selection";
 import type { FieldDefinition, FieldSet, FieldType, ParsedWorkbook } from "./domain";
-import { loadFieldSets, persistFieldSet, removeFieldSet } from "./fieldset-storage";
+import {
+  loadFieldSets, loadSavedWorkbooks, persistFieldSet, persistWorkbook,
+  removeFieldSet, removeSavedWorkbook, type SavedWorkbookRecord,
+} from "./fieldset-storage";
 import { evaluateFieldSet, indexToColumn } from "./formula-engine";
 import { sampleWorkbook, starterFieldSet } from "./sample-data";
 import { parseExcelFile } from "./workbook-parser";
@@ -62,6 +69,8 @@ export default function ExcelWorkbench() {
   const [fieldSets, setFieldSets] = useState<FieldSet[]>([starterFieldSet]);
   const [activeFieldSetId, setActiveFieldSetId] = useState(starterFieldSet.id);
   const [selectedCell, setSelectedCell] = useState({ row: 0, column: 0 });
+  const [cellSelection, setCellSelection] = useState<CellSelection>({ anchor: { row: 0, column: 0 }, focus: { row: 0, column: 0 } });
+  const [savedWorkbooks, setSavedWorkbooks] = useState<SavedWorkbookRecord[]>([]);
   const [explorerMode, setExplorerMode] = useState<ExplorerMode>("workbook");
   const [dialog, setDialog] = useState<FieldDialogState | null>(null);
   const [draft, setDraft] = useState<FieldDraft>(emptyDraft);
@@ -81,6 +90,7 @@ export default function ExcelWorkbench() {
   const fieldSetInputRef = useRef<HTMLInputElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
   const cursorModeRef = useRef<CursorMode>("default");
+  const isSelectingCellsRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -97,12 +107,36 @@ export default function ExcelWorkbench() {
   }, []);
 
   useEffect(() => {
+    let timer: number | undefined;
     try {
       const saved = window.localStorage.getItem("excel-parser-view-preferences");
-      if (saved) setViewPreferences({ ...defaultViewPreferences, ...JSON.parse(saved) as Partial<ViewPreferences> });
+      if (saved) {
+        const preferences = { ...defaultViewPreferences, ...JSON.parse(saved) as Partial<ViewPreferences> };
+        timer = window.setTimeout(() => setViewPreferences(preferences), 0);
+      }
     } catch {
-      // Damaged local preferences should never block the workbook.
+      // Damaged preferences fall back to defaults.
     }
+    return () => { if (timer) window.clearTimeout(timer); };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadSavedWorkbooks().then((saved) => {
+      if (cancelled) return;
+      setSavedWorkbooks(saved);
+      const latest = saved[0]?.workbook;
+      if (latest?.sheets.length) {
+        setWorkbook(latest);
+        setActiveSheetId(latest.sheets[0].id);
+        setBoundSheetId(latest.sheets[0].id);
+        setSelectedCell({ row: 0, column: 0 });
+        setCellSelection({ anchor: { row: 0, column: 0 }, focus: { row: 0, column: 0 } });
+      }
+    }).catch(() => {
+      if (!cancelled) setNotice({ kind: "error", text: "读取本机工作簿失败，可以重新导入 Excel" });
+    });
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
@@ -112,7 +146,10 @@ export default function ExcelWorkbench() {
   }, [notice]);
 
   useEffect(() => {
-    const releasePointer = () => setPressedButton(null);
+    const releasePointer = () => {
+      setPressedButton(null);
+      isSelectingCellsRef.current = false;
+    };
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setContextMenu(null);
@@ -123,10 +160,12 @@ export default function ExcelWorkbench() {
       }
     };
     window.addEventListener("pointerup", releasePointer);
+    window.addEventListener("pointercancel", releasePointer);
     window.addEventListener("blur", releasePointer);
     window.addEventListener("keydown", closeOnEscape);
     return () => {
       window.removeEventListener("pointerup", releasePointer);
+      window.removeEventListener("pointercancel", releasePointer);
       window.removeEventListener("blur", releasePointer);
       window.removeEventListener("keydown", closeOnEscape);
     };
@@ -140,6 +179,31 @@ export default function ExcelWorkbench() {
     [activeFieldSet, boundSheet],
   );
   const selectedCellData = activeSheet.cells[selectedCell.row]?.[selectedCell.column];
+  const selectedBounds = normalizeSelection(cellSelection);
+  const selectedRangeAddress = selectionAddress(selectedBounds);
+  const selectedRangeSize = selectionSize(selectedBounds);
+
+  const selectSheet = (sheetId: string) => {
+    setActiveSheetId(sheetId);
+    setSelectedCell({ row: 0, column: 0 });
+    setCellSelection({ anchor: { row: 0, column: 0 }, focus: { row: 0, column: 0 } });
+  };
+
+  const beginCellSelection = (event: ReactPointerEvent<HTMLTableCellElement>, row: number, column: number) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const next = { row, column };
+    isSelectingCellsRef.current = true;
+    setSelectedCell(next);
+    setCellSelection((current) => event.shiftKey ? { anchor: current.anchor, focus: next } : { anchor: next, focus: next });
+  };
+
+  const extendCellSelection = (row: number, column: number) => {
+    if (!isSelectingCellsRef.current) return;
+    const next = { row, column };
+    setSelectedCell(next);
+    setCellSelection((current) => ({ ...current, focus: next }));
+  };
 
   const importWorkbook = async (file?: File) => {
     if (!file) return;
@@ -151,12 +215,49 @@ export default function ExcelWorkbench() {
       setActiveSheetId(parsed.sheets[0].id);
       setBoundSheetId(parsed.sheets[0].id);
       setSelectedCell({ row: 0, column: 0 });
-      setNotice({ kind: "success", text: `已导入 ${parsed.sheets.length} 个工作表` });
+      setCellSelection({ anchor: { row: 0, column: 0 }, focus: { row: 0, column: 0 } });
+      try {
+        const saved = await persistWorkbook(parsed);
+        setSavedWorkbooks((current) => [saved, ...current.filter((item) => item.id !== saved.id)]);
+        setNotice({ kind: "success", text: `已导入并保存 ${parsed.sheets.length} 个工作表` });
+      } catch {
+        setNotice({ kind: "error", text: "Excel 已打开，但本机保存失败，请检查浏览器存储空间" });
+      }
     } catch (error) {
       setNotice({ kind: "error", text: error instanceof Error ? error.message : "Excel 导入失败" });
     } finally {
       setIsImporting(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const openSavedWorkbook = (record: SavedWorkbookRecord) => {
+    const next = record.workbook;
+    if (!next.sheets.length) return;
+    setWorkbook(next);
+    setActiveSheetId(next.sheets[0].id);
+    setBoundSheetId(next.sheets[0].id);
+    setSelectedCell({ row: 0, column: 0 });
+    setCellSelection({ anchor: { row: 0, column: 0 }, focus: { row: 0, column: 0 } });
+    setNotice({ kind: "success", text: `已打开本机工作簿 ${next.name}` });
+  };
+
+  const deleteSavedWorkbook = async (record: SavedWorkbookRecord) => {
+    try {
+      await removeSavedWorkbook(record.id);
+      const remaining = savedWorkbooks.filter((item) => item.id !== record.id);
+      setSavedWorkbooks(remaining);
+      if (workbook.id === record.id) {
+        const fallback = remaining[0]?.workbook ?? sampleWorkbook;
+        setWorkbook(fallback);
+        setActiveSheetId(fallback.sheets[0].id);
+        setBoundSheetId(fallback.sheets[0].id);
+        setSelectedCell({ row: 0, column: 0 });
+        setCellSelection({ anchor: { row: 0, column: 0 }, focus: { row: 0, column: 0 } });
+      }
+      setNotice({ kind: "success", text: `已从本机移除 ${record.workbook.name}` });
+    } catch {
+      setNotice({ kind: "error", text: "删除本机工作簿失败" });
     }
   };
 
@@ -292,7 +393,7 @@ export default function ExcelWorkbench() {
       setClickPulse({ id, x: event.clientX, y: event.clientY, button });
       window.setTimeout(() => {
         setClickPulse((current) => current?.id === id ? null : current);
-      }, 460);
+      }, 320);
     }
     const target = event.target instanceof Element ? event.target : null;
     if (button === "left" && !target?.closest(".custom-context-menu")) setContextMenu(null);
@@ -311,6 +412,10 @@ export default function ExcelWorkbench() {
       const column = Number(cellElement.dataset.cellColumn);
       contextTarget = { kind: "cell", row, column };
       setSelectedCell({ row, column });
+      if (!selectionIncludes(selectedBounds, row, column)) {
+        const next = { row, column };
+        setCellSelection({ anchor: next, focus: next });
+      }
     } else if (fieldElement?.dataset.fieldId) {
       contextTarget = { kind: "field", fieldId: fieldElement.dataset.fieldId };
     }
@@ -357,6 +462,13 @@ export default function ExcelWorkbench() {
     setContextMenu(null);
   };
 
+  const openListFromSelection = () => {
+    const suffix = selectedRangeAddress.toLowerCase().replace(":", "_");
+    setDraft({ name: uniqueFieldName(`list_${suffix}`), type: "list", formula: selectedRangeAddress });
+    setDialog({ mode: "create" });
+    setContextMenu(null);
+  };
+
   const openNumberFromField = (field: FieldDefinition) => {
     setDraft({
       name: uniqueFieldName(`${field.name}_result`),
@@ -383,9 +495,6 @@ export default function ExcelWorkbench() {
     ? activeFieldSet?.fields.find((field) => field.id === contextFieldId)
     : undefined;
   const contextCellTarget = contextMenu?.target.kind === "cell" ? contextMenu.target : undefined;
-  const contextCellAddress = contextCellTarget
-    ? `${indexToColumn(contextCellTarget.column)}${contextCellTarget.row + 1}`
-    : undefined;
   const contextCellData = contextCellTarget
     ? activeSheet.cells[contextCellTarget.row]?.[contextCellTarget.column]
     : undefined;
@@ -411,7 +520,6 @@ export default function ExcelWorkbench() {
         <span className="cursor-cross vertical" />
         <span className="cursor-core" />
         <span className="cursor-ring" />
-        <span className="cursor-button-label">{pressedButton === "left" ? "L" : pressedButton === "right" ? "R" : ""}</span>
       </div>
       {clickPulse && <span key={clickPulse.id} className={`pointer-pulse ${clickPulse.button}`} style={{ left: clickPulse.x, top: clickPulse.y }} aria-hidden="true" />}
 
@@ -420,7 +528,7 @@ export default function ExcelWorkbench() {
         <div className="app-name">Excel 字段解析器</div>
         <div className="command-center"><Search size={14} /><span>{workbook.name}</span></div>
         <div className="title-actions">
-          <span className="saved-state"><Check size={13} /> 本地处理</span>
+          <span className="saved-state"><Check size={13} /> {savedWorkbooks.some((item) => item.id === workbook.id) ? "工作簿已保存" : "本地处理"}</span>
           <button className={isVariablePanelOpen ? "active" : ""} aria-label={isVariablePanelOpen ? "收起右侧字段面板" : "展开右侧字段面板"} aria-pressed={isVariablePanelOpen} onClick={() => setIsVariablePanelOpen((current) => !current)}><PanelRight size={16} /></button>
           <button data-menu-trigger aria-label="更多操作" aria-expanded={actionMenu === "app"} onClick={() => setActionMenu((current) => current === "app" ? null : "app")}><MoreHorizontal size={17} /></button>
         </div>
@@ -459,10 +567,17 @@ export default function ExcelWorkbench() {
               <button className="import-button" disabled={isImporting} onClick={() => fileInputRef.current?.click()}><FolderOpen size={15} /> {isImporting ? "正在解析…" : "导入 Excel"}</button>
               <div className="tree-label"><ChevronDown size={14} /> <span className="truncate">{workbook.name}</span></div>
               {workbook.sheets.map((sheet) => (
-                <button key={sheet.id} className={`tree-item ${sheet.id === activeSheet.id ? "selected" : ""}`} onClick={() => { setActiveSheetId(sheet.id); setSelectedCell({ row: 0, column: 0 }); }}>
+                <button key={sheet.id} className={`tree-item ${sheet.id === activeSheet.id ? "selected" : ""}`} onClick={() => selectSheet(sheet.id)}>
                   <FileSpreadsheet size={15} /> <span className="sheet-name">{sheet.name}</span><small>{sheet.rowCount} × {sheet.colCount}</small>
                 </button>
               ))}
+              {savedWorkbooks.length > 0 && <div className="saved-workbooks">
+                <div className="saved-workbooks-label"><span>本机工作簿</span><small>{savedWorkbooks.length} 个</small></div>
+                {savedWorkbooks.slice(0, 6).map((record) => <div key={record.id} className={`saved-workbook-row ${record.id === workbook.id ? "current" : ""}`}>
+                  <button className="saved-workbook-open" onClick={() => openSavedWorkbook(record)}><Save size={13} /><span>{record.workbook.name}</span><small>{record.workbook.sheets.length} 表</small></button>
+                  <button className="saved-workbook-delete" aria-label={`从本机移除 ${record.workbook.name}`} onClick={() => void deleteSavedWorkbook(record)}><X size={12} /></button>
+                </div>)}
+              </div>}
               <div className="explorer-foot">
                 <div className="eyebrow">当前字段集</div>
                 <button className="fieldset-chip" onClick={() => setExplorerMode("fieldsets")}><Layers3 size={14} /> {activeFieldSet?.name}<span>v{activeFieldSet?.version}</span></button>
@@ -496,7 +611,7 @@ export default function ExcelWorkbench() {
         </aside>
 
         <section className="sheet-stage">
-          <div className="sheet-toolbar"><div className="cell-reference">{indexToColumn(selectedCell.column)}{selectedCell.row + 1}</div><div className="formula-bar"><FunctionSquare size={16} /><span>{selectedCellData?.formula ? `=${selectedCellData.formula}` : selectedCellData?.display ?? ""}</span></div></div>
+          <div className="sheet-toolbar"><div className="cell-reference">{selectedRangeAddress}</div><div className="formula-bar"><FunctionSquare size={16} /><span>{selectedCellData?.formula ? `=${selectedCellData.formula}` : selectedCellData?.display ?? ""}</span>{selectedRangeSize > 1 && <small>{selectedRangeSize} 个单元格</small>}</div></div>
           <div className="grid-wrap">
             <table className="excel-grid live-grid" style={{ minWidth: displayColumnCount * 112 + 42 }}>
               <thead><tr className="column-letters"><th className="corner" />{Array.from({ length: displayColumnCount }, (_, column) => <th key={column}>{indexToColumn(column)}</th>)}</tr></thead>
@@ -505,7 +620,16 @@ export default function ExcelWorkbench() {
                   <tr key={row}><th className="row-number">{row + 1}</th>{Array.from({ length: displayColumnCount }, (__, column) => {
                     const cell = activeSheet.cells[row]?.[column];
                     const selected = selectedCell.row === row && selectedCell.column === column;
-                    return <td key={column} data-cell-row={row} data-cell-column={column} className={`${selected ? "active-cell" : ""} ${typeof cell?.value === "number" ? "numeric" : ""} ${cell?.error ? "error-cell" : ""}`} onClick={() => setSelectedCell({ row, column })}>{cell?.display ?? ""}</td>;
+                    const rangeSelected = selectionIncludes(selectedBounds, row, column);
+                    return <td
+                      key={column}
+                      data-cell-row={row}
+                      data-cell-column={column}
+                      className={`${selected ? "active-cell" : ""} ${rangeSelected ? "range-selected" : ""} ${rangeSelected && row === selectedBounds.startRow ? "range-top" : ""} ${rangeSelected && row === selectedBounds.endRow ? "range-bottom" : ""} ${rangeSelected && column === selectedBounds.startColumn ? "range-left" : ""} ${rangeSelected && column === selectedBounds.endColumn ? "range-right" : ""} ${typeof cell?.value === "number" ? "numeric" : ""} ${cell?.error ? "error-cell" : ""}`}
+                      onPointerDown={(event) => beginCellSelection(event, row, column)}
+                      onPointerEnter={() => extendCellSelection(row, column)}
+                      onDragStart={(event) => event.preventDefault()}
+                    >{cell?.display ?? ""}</td>;
                   })}</tr>
                 ))}
               </tbody>
@@ -513,8 +637,8 @@ export default function ExcelWorkbench() {
           </div>
           <footer className="sheet-tabs">
             <button className="add-sheet" aria-label="导入 Excel" onClick={() => fileInputRef.current?.click()}><Plus size={16} /></button>
-            {workbook.sheets.map((sheet) => <button key={sheet.id} className={`sheet-tab ${sheet.id === activeSheet.id ? "active" : ""}`} onClick={() => setActiveSheetId(sheet.id)}>{sheet.name}</button>)}
-            <span className="sheet-status">{activeSheet.rowCount} 行 · {activeSheet.colCount} 列</span>
+            {workbook.sheets.map((sheet) => <button key={sheet.id} className={`sheet-tab ${sheet.id === activeSheet.id ? "active" : ""}`} onClick={() => selectSheet(sheet.id)}>{sheet.name}</button>)}
+            <span className="sheet-status">{selectedRangeSize > 1 ? `${selectedRangeAddress} · ${selectedRangeSize} 格` : `${activeSheet.rowCount} 行 · ${activeSheet.colCount} 列`}</span>
           </footer>
         </section>
 
@@ -546,30 +670,31 @@ export default function ExcelWorkbench() {
 
       {notice && <div className={`toast ${notice.kind}`}><span>{notice.kind === "error" ? <AlertCircle size={15} /> : <Check size={15} />}</span>{notice.text}<button onClick={() => setNotice(null)}><X size={14} /></button></div>}
 
-      {contextMenu && <section
+      {contextMenu && <menu
         className="custom-context-menu"
-        role="menu"
         aria-label="自定义右键菜单"
         style={{ left: contextMenu.x, top: contextMenu.y }}
         onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); }}
       >
         <header>
           <span>{contextMenu.target.kind === "cell" ? "单元格" : contextMenu.target.kind === "field" ? "字段" : "工作台"}</span>
-          <strong>{contextCellAddress ?? contextField?.name ?? workbook.name}</strong>
+          <strong>{contextMenu.target.kind === "cell" ? selectedRangeAddress : contextField?.name ?? workbook.name}</strong>
         </header>
         <div className="context-menu-items">
           {contextMenu.target.kind === "cell" && <>
             <button role="menuitem" onClick={() => {
-              const content = contextCellData?.formula ? `=${contextCellData.formula}` : contextCellData?.display ?? "";
-              void copyText(content, `已复制 ${contextCellAddress} 的内容`);
+              const content = selectedRangeSize > 1
+                ? selectionToTsv(activeSheet, selectedBounds)
+                : contextCellData?.formula ? `=${contextCellData.formula}` : contextCellData?.display ?? "";
+              void copyText(content, `已复制 ${selectedRangeAddress} 的内容`);
               setContextMenu(null);
-            }}><Clipboard size={14} /><span>复制单元格内容</span><kbd>Ctrl+C</kbd></button>
+            }}><Clipboard size={14} /><span>{selectedRangeSize > 1 ? "复制选区内容" : "复制单元格内容"}</span><kbd>Ctrl+C</kbd></button>
             <button role="menuitem" onClick={() => {
-              void copyText(contextCellAddress ?? "", `已复制地址 ${contextCellAddress}`);
+              void copyText(selectedRangeAddress, `已复制地址 ${selectedRangeAddress}`);
               setContextMenu(null);
-            }}><Copy size={14} /><span>复制单元格地址</span></button>
+            }}><Copy size={14} /><span>复制选区地址</span></button>
             <div className="context-separator" />
-            <button role="menuitem" onClick={() => { if (contextCellTarget) openFieldFromCell("list", contextCellTarget.row, contextCellTarget.column); }}><FilePlus2 size={14} /><span>从此单元格新建 List</span></button>
+            <button role="menuitem" onClick={openListFromSelection}><FilePlus2 size={14} /><span>从当前选区新建 List</span></button>
             <button role="menuitem" onClick={() => { if (contextCellTarget) openFieldFromCell("number", contextCellTarget.row, contextCellTarget.column); }}><FunctionSquare size={14} /><span>从此单元格新建 Number</span></button>
           </>}
 
@@ -590,7 +715,7 @@ export default function ExcelWorkbench() {
           </>}
         </div>
         <footer><span>ESC 关闭</span><span className="mouse-hint"><i /> 自定义右键</span></footer>
-      </section>}
+      </menu>}
 
       {isSettingsOpen && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsSettingsOpen(false); }}>
         <section className="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-dialog-title">
@@ -617,8 +742,8 @@ export default function ExcelWorkbench() {
       {dialog && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDialog(null); }}>
         <section className="field-dialog" role="dialog" aria-modal="true" aria-labelledby="field-dialog-title">
           <header><div><span className="eyebrow">{dialog.mode === "create" ? "新建字段" : "编辑并创建新版本"}</span><h2 id="field-dialog-title">字段定义</h2></div><button aria-label="关闭" onClick={() => setDialog(null)}><X size={18} /></button></header>
-          <label>字段类型<div className="segmented"><button className={draft.type === "list" ? "active" : ""} onClick={() => setDraft((current) => ({ ...current, type: "list" }))}>List</button><button className={draft.type === "number" ? "active" : ""} onClick={() => setDraft((current) => ({ ...current, type: "number" }))}>Number</button></div></label>
-          <label>字段名称<input autoFocus value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} placeholder={draft.type === "list" ? "例如 income" : "例如 total"} /></label>
+          <div className="field-type-control"><span>字段类型</span><div className="segmented" role="group" aria-label="字段类型"><button className={draft.type === "list" ? "active" : ""} onClick={() => setDraft((current) => ({ ...current, type: "list" }))}>List</button><button className={draft.type === "number" ? "active" : ""} onClick={() => setDraft((current) => ({ ...current, type: "number" }))}>Number</button></div></div>
+          <label>字段名称<input value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} placeholder={draft.type === "list" ? "例如 income" : "例如 total"} /></label>
           <label>计算公式<textarea value={draft.formula} onChange={(event) => setDraft((current) => ({ ...current, formula: event.target.value }))} placeholder={draft.type === "list" ? "start(C, value is number):end(C, value is number)" : "sum(income) - sum(cost)"} /></label>
           <div className="syntax-help">{draft.type === "list" ? "支持 A1:A10、start/end、filter(A:A, condition) 和 (A1,A3)" : "支持 + - * /、括号、sum、average、count、min、max 和字段引用"}</div>
           <footer><button className="secondary" onClick={() => setDialog(null)}>取消</button><button className="primary" onClick={() => void submitField()}><Save size={14} /> 保存为新版本</button></footer>
@@ -628,7 +753,7 @@ export default function ExcelWorkbench() {
       {isFieldSetNameOpen && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsFieldSetNameOpen(false); }}>
         <section className="name-dialog" role="dialog" aria-modal="true" aria-label="新建字段集">
           <span className="eyebrow">新建字段集</span><h2>保存一套可复用规则</h2>
-          <input autoFocus value={fieldSetName} onChange={(event) => setFieldSetName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void createFieldSet(); }} placeholder="例如：销售月报模板" />
+          <input value={fieldSetName} onChange={(event) => setFieldSetName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void createFieldSet(); }} placeholder="例如：销售月报模板" />
           <footer><button className="secondary" onClick={() => setIsFieldSetNameOpen(false)}>取消</button><button className="primary" onClick={() => void createFieldSet()}>创建</button></footer>
         </section>
       </div>}

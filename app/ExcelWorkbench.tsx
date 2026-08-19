@@ -96,6 +96,7 @@ export default function ExcelWorkbench() {
   const [savedWorkbooks, setSavedWorkbooks] = useState<SavedWorkbookRecord[]>([]);
   const [workbookBindings, setWorkbookBindings] = useState<WorkbookFieldSetBinding[]>([]);
   const [workbookBindingsLoaded, setWorkbookBindingsLoaded] = useState(false);
+  const [isWorkbookTreeExpanded, setIsWorkbookTreeExpanded] = useState(true);
   const [explorerMode, setExplorerMode] = useState<ExplorerMode>("workbook");
   const [dialog, setDialog] = useState<FieldDialogState | null>(null);
   const [draft, setDraft] = useState<FieldDraft>(emptyDraft);
@@ -812,12 +813,12 @@ export default function ExcelWorkbench() {
             <>
               <div className="panel-heading"><span>工作簿</span><button className="inline-icon" data-menu-trigger aria-label="工作簿操作" aria-expanded={actionMenu === "workbook"} onClick={() => setActionMenu((current) => current === "workbook" ? null : "workbook")}><MoreHorizontal size={15} /></button></div>
               <button className="import-button" disabled={isImporting} onClick={() => fileInputRef.current?.click()}><FolderOpen size={15} /> {importProgress ? `正在导入 ${importProgress.current}/${importProgress.total}` : "导入 Excel（可多选）"}</button>
-              <div className="tree-label"><ChevronDown size={14} /> <span className="truncate">{workbook.name}</span></div>
-              {workbook.sheets.map((sheet) => (
+              <button className="tree-label workbook-tree-toggle" aria-expanded={isWorkbookTreeExpanded} aria-controls="active-workbook-sheets" onClick={() => setIsWorkbookTreeExpanded((current) => !current)}><ChevronDown className={isWorkbookTreeExpanded ? "expanded" : ""} size={14} /><span className="truncate">{workbook.name}</span><small>{workbook.sheets.length}</small></button>
+              {isWorkbookTreeExpanded && <div id="active-workbook-sheets" className="workbook-sheet-tree">{workbook.sheets.map((sheet) => (
                 <button key={sheet.id} className={`tree-item ${sheet.id === activeSheet.id ? "selected" : ""}`} onClick={() => selectSheet(sheet.id)}>
                   <FileSpreadsheet size={15} /> <span className="sheet-name">{sheet.name}</span><small>{sheet.rowCount} × {sheet.colCount}</small>
                 </button>
-              ))}
+              ))}</div>}
               {savedWorkbooks.length > 0 && <div className="saved-workbooks">
                 <div className="saved-workbooks-label"><span>本机工作簿</span><small>{savedWorkbooks.length} 个</small></div>
                 {savedWorkbooks.slice(0, 6).map((record) => <div key={record.id} className={`saved-workbook-row ${record.id === workbook.id ? "current" : ""}`}>

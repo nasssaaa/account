@@ -78,6 +78,7 @@ export default function ExcelWorkbench() {
   const [isImporting, setIsImporting] = useState(false);
   const [isFieldSetNameOpen, setIsFieldSetNameOpen] = useState(false);
   const [fieldSetName, setFieldSetName] = useState("");
+  const [fieldSetPendingDelete, setFieldSetPendingDelete] = useState<FieldSet | null>(null);
   const [cursorMode, setCursorMode] = useState<CursorMode>("default");
   const [pressedButton, setPressedButton] = useState<"left" | "right" | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -157,6 +158,7 @@ export default function ExcelWorkbench() {
         setIsSettingsOpen(false);
         setDialog(null);
         setIsFieldSetNameOpen(false);
+        setFieldSetPendingDelete(null);
       }
     };
     window.addEventListener("pointerup", releasePointer);
@@ -276,7 +278,15 @@ export default function ExcelWorkbench() {
     setNotice({ kind: "success", text: `已保存为 ${revision.name} v${revision.version}` });
   };
 
-  const openCreateField = () => { setDraft(emptyDraft); setDialog({ mode: "create" }); };
+  const openCreateField = () => {
+    if (!activeFieldSet) {
+      setIsFieldSetNameOpen(true);
+      setNotice({ kind: "error", text: "请先创建一个字段集" });
+      return;
+    }
+    setDraft(emptyDraft);
+    setDialog({ mode: "create" });
+  };
   const openEditField = (field: FieldDefinition) => {
     setDraft({ name: field.name, type: field.type, formula: field.formula });
     setDialog({ mode: "edit", fieldId: field.id });
@@ -335,16 +345,19 @@ export default function ExcelWorkbench() {
     setNotice({ kind: "success", text: "字段集副本已创建" });
   };
 
-  const deleteCurrentFieldSet = async () => {
-    if (!activeFieldSet || fieldSets.length === 1) {
-      setNotice({ kind: "error", text: "至少需要保留一个字段集" });
-      return;
+  const deleteFieldSetGroup = async () => {
+    if (!fieldSetPendingDelete) return;
+    const targets = fieldSets.filter((item) => item.name === fieldSetPendingDelete.name);
+    try {
+      await Promise.all(targets.map((item) => removeFieldSet(item.id)));
+      const remaining = fieldSets.filter((item) => item.name !== fieldSetPendingDelete.name);
+      setFieldSets(remaining);
+      if (targets.some((item) => item.id === activeFieldSetId)) setActiveFieldSetId(remaining[0]?.id ?? "");
+      setNotice({ kind: "success", text: `字段集 ${fieldSetPendingDelete.name} 已删除` });
+      setFieldSetPendingDelete(null);
+    } catch {
+      setNotice({ kind: "error", text: "字段集删除失败，请重试" });
     }
-    const remaining = fieldSets.filter((item) => item.id !== activeFieldSet.id);
-    setFieldSets(remaining);
-    setActiveFieldSetId(remaining[0].id);
-    await removeFieldSet(activeFieldSet.id);
-    setNotice({ kind: "success", text: "该字段集版本已删除" });
   };
 
   const importFieldSet = async (file?: File) => {
@@ -498,6 +511,9 @@ export default function ExcelWorkbench() {
   const contextCellData = contextCellTarget
     ? activeSheet.cells[contextCellTarget.row]?.[contextCellTarget.column]
     : undefined;
+  const pendingFieldSetVersionCount = fieldSetPendingDelete
+    ? fieldSets.filter((item) => item.name === fieldSetPendingDelete.name).length
+    : 0;
 
   return (
     <main
@@ -580,7 +596,9 @@ export default function ExcelWorkbench() {
               </div>}
               <div className="explorer-foot">
                 <div className="eyebrow">当前字段集</div>
-                <button className="fieldset-chip" onClick={() => setExplorerMode("fieldsets")}><Layers3 size={14} /> {activeFieldSet?.name}<span>v{activeFieldSet?.version}</span></button>
+                {activeFieldSet
+                  ? <button className="fieldset-chip" onClick={() => setExplorerMode("fieldsets")}><Layers3 size={14} /> {activeFieldSet.name}<span>v{activeFieldSet.version}</span></button>
+                  : <button className="fieldset-chip empty" onClick={() => setIsFieldSetNameOpen(true)}><Plus size={14} /> 创建字段集</button>}
               </div>
             </>
           ) : explorerMode === "fieldsets" ? (
@@ -588,13 +606,15 @@ export default function ExcelWorkbench() {
               <div className="panel-heading"><span>字段集库</span><button className="inline-icon" aria-label="新建字段集" onClick={() => setIsFieldSetNameOpen(true)}><Plus size={15} /></button></div>
               <div className="fieldset-tools"><button onClick={() => setIsFieldSetNameOpen(true)}><CirclePlus size={14} /> 新建</button><button onClick={() => fieldSetInputRef.current?.click()}><FileJson size={14} /> 导入</button></div>
               <div className="fieldset-library">
-                {fieldSets.map((fieldSet) => (
-                  <button key={fieldSet.id} className={`fieldset-row ${fieldSet.id === activeFieldSet?.id ? "selected" : ""}`} onClick={() => setActiveFieldSetId(fieldSet.id)}>
+                {fieldSets.map((fieldSet) => <div key={fieldSet.id} className={`fieldset-row ${fieldSet.id === activeFieldSet?.id ? "selected" : ""}`}>
+                  <button className="fieldset-row-main" onClick={() => setActiveFieldSetId(fieldSet.id)}>
                     <Layers3 size={15} /><span><strong>{fieldSet.name}</strong><small>{fieldSet.fields.length} 个字段</small></span><em>v{fieldSet.version}</em>
                   </button>
-                ))}
+                  <button className="fieldset-row-delete" aria-label={`删除字段集 ${fieldSet.name}`} onClick={() => setFieldSetPendingDelete(fieldSet)}><Trash2 size={13} /></button>
+                </div>)}
+                {fieldSets.length === 0 && <button className="empty-fieldsets" onClick={() => setIsFieldSetNameOpen(true)}><Layers3 size={20} /><strong>还没有字段集</strong><span>新建一套可复用字段规则</span></button>}
               </div>
-              {activeFieldSet && <div className="library-actions"><button onClick={duplicateFieldSet}><Copy size={14} /> 复制</button><button onClick={() => downloadFieldSet(activeFieldSet)}><Save size={14} /> 导出</button><button className="danger" onClick={deleteCurrentFieldSet}><Trash2 size={14} /> 删除</button></div>}
+              {activeFieldSet && <div className="library-actions"><button onClick={duplicateFieldSet}><Copy size={14} /> 复制</button><button onClick={() => downloadFieldSet(activeFieldSet)}><Save size={14} /> 导出</button><button className="danger" onClick={() => setFieldSetPendingDelete(activeFieldSet)}><Trash2 size={14} /> 删除</button></div>}
             </>
           ) : (
             <>
@@ -644,7 +664,7 @@ export default function ExcelWorkbench() {
 
         <aside className="variable-panel">
           <div className="variable-head">
-            <div><span className="eyebrow">字段集</span><select className="fieldset-select" value={activeFieldSet?.id ?? ""} onChange={(event) => setActiveFieldSetId(event.target.value)} aria-label="选择字段集">{fieldSets.map((fieldSet) => <option key={fieldSet.id} value={fieldSet.id}>{fieldSet.name} · v{fieldSet.version}</option>)}</select></div>
+            <div><span className="eyebrow">字段集</span><select className="fieldset-select" value={activeFieldSet?.id ?? ""} onChange={(event) => setActiveFieldSetId(event.target.value)} aria-label="选择字段集">{fieldSets.length === 0 && <option value="">尚未创建字段集</option>}{fieldSets.map((fieldSet) => <option key={fieldSet.id} value={fieldSet.id}>{fieldSet.name} · v{fieldSet.version}</option>)}</select></div>
             <button className="icon-button" aria-label="新建字段" onClick={openCreateField}><Plus size={17} /></button>
           </div>
           <div className="target-binding"><Link2 size={13} /><span>应用到</span><select value={boundSheet.id} onChange={(event) => setBoundSheetId(event.target.value)} aria-label="字段集目标工作表">{workbook.sheets.map((sheet) => <option key={sheet.id} value={sheet.id}>{sheet.name}</option>)}</select>{boundSheet.id !== activeSheet.id && <button aria-label="应用到当前工作表" onClick={() => setBoundSheetId(activeSheet.id)}>当前</button>}</div>
@@ -662,9 +682,10 @@ export default function ExcelWorkbench() {
               );
             })}
             {activeFieldSet?.fields.length === 0 && <button className="empty-fields" onClick={openCreateField}><Braces size={22} /><strong>还没有字段</strong><span>创建第一个 List 或 Number</span></button>}
+            {!activeFieldSet && <button className="empty-fields" onClick={() => setIsFieldSetNameOpen(true)}><Layers3 size={22} /><strong>还没有字段集</strong><span>先创建字段集，再添加字段</span></button>}
           </div>
-          <button className="new-field" onClick={openCreateField}><Plus size={15} /> 新建字段</button>
-          <div className="panel-note"><span className={`status-dot ${successCount !== activeFieldSet?.fields.length ? "warning" : ""}`} /> {successCount}/{activeFieldSet?.fields.length ?? 0} 个字段计算正常</div>
+          <button className="new-field" onClick={activeFieldSet ? openCreateField : () => setIsFieldSetNameOpen(true)}><Plus size={15} /> {activeFieldSet ? "新建字段" : "新建字段集"}</button>
+          <div className="panel-note"><span className={`status-dot ${activeFieldSet && successCount !== activeFieldSet.fields.length ? "warning" : ""}`} /> {activeFieldSet ? `${successCount}/${activeFieldSet.fields.length} 个字段计算正常` : "等待创建字段集"}</div>
         </aside>
       </section>
 
@@ -716,6 +737,15 @@ export default function ExcelWorkbench() {
         </div>
         <footer><span>ESC 关闭</span><span className="mouse-hint"><i /> 自定义右键</span></footer>
       </menu>}
+
+      {fieldSetPendingDelete && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setFieldSetPendingDelete(null); }}>
+        <section className="fieldset-delete-dialog" role="alertdialog" aria-modal="true" aria-labelledby="fieldset-delete-title" aria-describedby="fieldset-delete-description">
+          <div className="delete-dialog-icon"><Trash2 size={20} /></div>
+          <div><span className="eyebrow">删除字段集</span><h2 id="fieldset-delete-title">删除“{fieldSetPendingDelete.name}”？</h2></div>
+          <p id="fieldset-delete-description">该字段集的 {pendingFieldSetVersionCount} 个本机版本都会被删除，操作无法撤销。工作簿和其他字段集不会受到影响。</p>
+          <footer><button className="secondary" onClick={() => setFieldSetPendingDelete(null)}>取消</button><button className="danger-primary" onClick={() => void deleteFieldSetGroup()}><Trash2 size={14} /> 确认删除</button></footer>
+        </section>
+      </div>}
 
       {isSettingsOpen && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsSettingsOpen(false); }}>
         <section className="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-dialog-title">

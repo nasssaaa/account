@@ -15,12 +15,12 @@ import {
   normalizeSelection, selectionAddress, selectionIncludes, selectionSize, selectionToTsv,
   type CellSelection,
 } from "./cell-selection";
-import type { FieldDefinition, FieldSet, FieldType, ParsedWorkbook } from "./domain";
+import type { FieldDefinition, FieldResult, FieldSet, FieldType, ParsedWorkbook } from "./domain";
 import {
   loadFieldSets, loadSavedWorkbooks, persistFieldSet, persistWorkbook,
   removeFieldSet, removeSavedWorkbook, type SavedWorkbookRecord,
 } from "./fieldset-storage";
-import { evaluateFieldSet, indexToColumn } from "./formula-engine";
+import { columnToIndex, evaluateFieldSet, indexToColumn } from "./formula-engine";
 import { sampleWorkbook, starterFieldSet } from "./sample-data";
 import { parseExcelFile } from "./workbook-parser";
 
@@ -80,6 +80,7 @@ export default function ExcelWorkbench() {
   const [fieldSetName, setFieldSetName] = useState("");
   const [fieldSetPendingDelete, setFieldSetPendingDelete] = useState<FieldSet | null>(null);
   const [expandedFieldSetGroups, setExpandedFieldSetGroups] = useState<Set<string>>(() => new Set());
+  const [previewedListFieldId, setPreviewedListFieldId] = useState<string | null>(null);
   const [cursorMode, setCursorMode] = useState<CursorMode>("default");
   const [pressedButton, setPressedButton] = useState<"left" | "right" | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -91,6 +92,7 @@ export default function ExcelWorkbench() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fieldSetInputRef = useRef<HTMLInputElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
+  const gridWrapRef = useRef<HTMLDivElement>(null);
   const cursorModeRef = useRef<CursorMode>("default");
   const isSelectingCellsRef = useRef(false);
 
@@ -191,16 +193,22 @@ export default function ExcelWorkbench() {
       }))
       .sort((left, right) => right.versions[0].updatedAt - left.versions[0].updatedAt);
   }, [fieldSets]);
-  const results = useMemo(
-    () => activeFieldSet && boundSheet ? evaluateFieldSet(activeFieldSet.fields, boundSheet) : new Map(),
+  const results = useMemo<Map<string, FieldResult>>(
+    () => activeFieldSet && boundSheet ? evaluateFieldSet(activeFieldSet.fields, boundSheet) : new Map<string, FieldResult>(),
     [activeFieldSet, boundSheet],
   );
+  const previewedListAddresses = useMemo(() => {
+    if (!previewedListFieldId) return new Set<string>();
+    const result = results.get(previewedListFieldId);
+    return result?.value?.kind === "list" ? new Set(result.value.addresses.map((address) => address.toUpperCase())) : new Set<string>();
+  }, [previewedListFieldId, results]);
   const selectedCellData = activeSheet.cells[selectedCell.row]?.[selectedCell.column];
   const selectedBounds = normalizeSelection(cellSelection);
   const selectedRangeAddress = selectionAddress(selectedBounds);
   const selectedRangeSize = selectionSize(selectedBounds);
 
   const selectSheet = (sheetId: string) => {
+    setPreviewedListFieldId(null);
     setActiveSheetId(sheetId);
     setSelectedCell({ row: 0, column: 0 });
     setCellSelection({ anchor: { row: 0, column: 0 }, focus: { row: 0, column: 0 } });
@@ -209,6 +217,7 @@ export default function ExcelWorkbench() {
   const beginCellSelection = (event: ReactPointerEvent<HTMLTableCellElement>, row: number, column: number) => {
     if (event.button !== 0) return;
     event.preventDefault();
+    setPreviewedListFieldId(null);
     const next = { row, column };
     isSelectingCellsRef.current = true;
     setSelectedCell(next);
@@ -228,6 +237,7 @@ export default function ExcelWorkbench() {
     setNotice(null);
     try {
       const parsed = await parseExcelFile(file);
+      setPreviewedListFieldId(null);
       setWorkbook(parsed);
       setActiveSheetId(parsed.sheets[0].id);
       setBoundSheetId(parsed.sheets[0].id);
@@ -251,6 +261,7 @@ export default function ExcelWorkbench() {
   const openSavedWorkbook = (record: SavedWorkbookRecord) => {
     const next = record.workbook;
     if (!next.sheets.length) return;
+    setPreviewedListFieldId(null);
     setWorkbook(next);
     setActiveSheetId(next.sheets[0].id);
     setBoundSheetId(next.sheets[0].id);
@@ -307,6 +318,40 @@ export default function ExcelWorkbench() {
     setDialog({ mode: "edit", fieldId: field.id });
   };
 
+  const previewListField = (field: FieldDefinition) => {
+    const result = results.get(field.id);
+    if (result?.error) {
+      setNotice({ kind: "error", text: result.error });
+      return;
+    }
+    if (result?.value?.kind !== "list" || result.value.addresses.length === 0) {
+      setNotice({ kind: "error", text: `${field.name} 当前是空列表` });
+      return;
+    }
+    const positions = result.value.addresses.flatMap((address) => {
+      const match = address.match(/^([A-Z]+)(\d+)$/i);
+      return match ? [{ row: Number(match[2]) - 1, column: columnToIndex(match[1]) }] : [];
+    });
+    if (positions.length === 0) return;
+    const start = {
+      row: Math.min(...positions.map((position) => position.row)),
+      column: Math.min(...positions.map((position) => position.column)),
+    };
+    const end = {
+      row: Math.max(...positions.map((position) => position.row)),
+      column: Math.max(...positions.map((position) => position.column)),
+    };
+    setPreviewedListFieldId(field.id);
+    setActiveSheetId(boundSheet.id);
+    setSelectedCell(positions[0]);
+    setCellSelection({ anchor: start, focus: end });
+    window.requestAnimationFrame(() => {
+      gridWrapRef.current
+        ?.querySelector<HTMLElement>(`[data-cell-row="${positions[0].row}"][data-cell-column="${positions[0].column}"]`)
+        ?.scrollIntoView({ block: "center", inline: "center" });
+    });
+  };
+
   const submitField = async () => {
     if (!activeFieldSet) return;
     const name = draft.name.trim();
@@ -328,6 +373,7 @@ export default function ExcelWorkbench() {
   };
 
   const deleteField = async (fieldId: string) => {
+    if (previewedListFieldId === fieldId) setPreviewedListFieldId(null);
     if (activeFieldSet) await createRevision(activeFieldSet.fields.filter((field) => field.id !== fieldId));
   };
 
@@ -381,6 +427,7 @@ export default function ExcelWorkbench() {
   };
 
   const toggleFieldSetGroup = (name: string, latestVersionId: string) => {
+    setPreviewedListFieldId(null);
     setActiveFieldSetId((current) => {
       const currentFieldSet = fieldSets.find((item) => item.id === current);
       return currentFieldSet?.name === name ? current : latestVersionId;
@@ -654,7 +701,7 @@ export default function ExcelWorkbench() {
                       <button className="fieldset-group-delete" aria-label={`删除字段集 ${group.name}`} onClick={() => setFieldSetPendingDelete(latest)}><Trash2 size={13} /></button>
                     </div>
                     {expanded && <div className="fieldset-versions">
-                      {group.versions.map((fieldSet) => <button key={fieldSet.id} className={`fieldset-version-row ${fieldSet.id === activeFieldSet?.id ? "selected" : ""}`} onClick={() => setActiveFieldSetId(fieldSet.id)}>
+                      {group.versions.map((fieldSet) => <button key={fieldSet.id} className={`fieldset-version-row ${fieldSet.id === activeFieldSet?.id ? "selected" : ""}`} onClick={() => { setPreviewedListFieldId(null); setActiveFieldSetId(fieldSet.id); }}>
                         <span>版本 {fieldSet.version}</span><small>{fieldSet.fields.length} 个字段</small><time>{new Date(fieldSet.updatedAt).toLocaleDateString("zh-CN")}</time>
                       </button>)}
                     </div>}
@@ -680,7 +727,7 @@ export default function ExcelWorkbench() {
 
         <section className="sheet-stage">
           <div className="sheet-toolbar"><div className="cell-reference">{selectedRangeAddress}</div><div className="formula-bar"><FunctionSquare size={16} /><span>{selectedCellData?.formula ? `=${selectedCellData.formula}` : selectedCellData?.display ?? ""}</span>{selectedRangeSize > 1 && <small>{selectedRangeSize} 个单元格</small>}</div></div>
-          <div className="grid-wrap">
+          <div ref={gridWrapRef} className="grid-wrap">
             <table className="excel-grid live-grid" style={{ minWidth: displayColumnCount * 112 + 42 }}>
               <thead><tr className="column-letters"><th className="corner" />{Array.from({ length: displayColumnCount }, (_, column) => <th key={column}>{indexToColumn(column)}</th>)}</tr></thead>
               <tbody>
@@ -689,11 +736,13 @@ export default function ExcelWorkbench() {
                     const cell = activeSheet.cells[row]?.[column];
                     const selected = selectedCell.row === row && selectedCell.column === column;
                     const rangeSelected = selectionIncludes(selectedBounds, row, column);
+                    const address = `${indexToColumn(column)}${row + 1}`;
+                    const listPreviewed = previewedListAddresses.has(address);
                     return <td
                       key={column}
                       data-cell-row={row}
                       data-cell-column={column}
-                      className={`${selected ? "active-cell" : ""} ${rangeSelected ? "range-selected" : ""} ${rangeSelected && row === selectedBounds.startRow ? "range-top" : ""} ${rangeSelected && row === selectedBounds.endRow ? "range-bottom" : ""} ${rangeSelected && column === selectedBounds.startColumn ? "range-left" : ""} ${rangeSelected && column === selectedBounds.endColumn ? "range-right" : ""} ${typeof cell?.value === "number" ? "numeric" : ""} ${cell?.error ? "error-cell" : ""}`}
+                      className={`${selected ? "active-cell" : ""} ${rangeSelected && !previewedListFieldId ? "range-selected" : ""} ${listPreviewed ? "list-previewed" : ""} ${rangeSelected && row === selectedBounds.startRow ? "range-top" : ""} ${rangeSelected && row === selectedBounds.endRow ? "range-bottom" : ""} ${rangeSelected && column === selectedBounds.startColumn ? "range-left" : ""} ${rangeSelected && column === selectedBounds.endColumn ? "range-right" : ""} ${typeof cell?.value === "number" ? "numeric" : ""} ${cell?.error ? "error-cell" : ""}`}
                       onPointerDown={(event) => beginCellSelection(event, row, column)}
                       onPointerEnter={() => extendCellSelection(row, column)}
                       onDragStart={(event) => event.preventDefault()}
@@ -712,17 +761,18 @@ export default function ExcelWorkbench() {
 
         <aside className="variable-panel">
           <div className="variable-head">
-            <div><span className="eyebrow">字段集</span><select className="fieldset-select" value={activeFieldSet?.id ?? ""} onChange={(event) => setActiveFieldSetId(event.target.value)} aria-label="选择字段集">{fieldSets.length === 0 && <option value="">尚未创建字段集</option>}{fieldSets.map((fieldSet) => <option key={fieldSet.id} value={fieldSet.id}>{fieldSet.name} · v{fieldSet.version}</option>)}</select></div>
+            <div><span className="eyebrow">字段集</span><select className="fieldset-select" value={activeFieldSet?.id ?? ""} onChange={(event) => { setPreviewedListFieldId(null); setActiveFieldSetId(event.target.value); }} aria-label="选择字段集">{fieldSets.length === 0 && <option value="">尚未创建字段集</option>}{fieldSets.map((fieldSet) => <option key={fieldSet.id} value={fieldSet.id}>{fieldSet.name} · v{fieldSet.version}</option>)}</select></div>
             <button className="icon-button" aria-label="新建字段" onClick={openCreateField}><Plus size={17} /></button>
           </div>
-          <div className="target-binding"><Link2 size={13} /><span>应用到</span><select value={boundSheet.id} onChange={(event) => setBoundSheetId(event.target.value)} aria-label="字段集目标工作表">{workbook.sheets.map((sheet) => <option key={sheet.id} value={sheet.id}>{sheet.name}</option>)}</select>{boundSheet.id !== activeSheet.id && <button aria-label="应用到当前工作表" onClick={() => setBoundSheetId(activeSheet.id)}>当前</button>}</div>
+          <div className="target-binding"><Link2 size={13} /><span>应用到</span><select value={boundSheet.id} onChange={(event) => { setPreviewedListFieldId(null); setBoundSheetId(event.target.value); }} aria-label="字段集目标工作表">{workbook.sheets.map((sheet) => <option key={sheet.id} value={sheet.id}>{sheet.name}</option>)}</select>{boundSheet.id !== activeSheet.id && <button aria-label="应用到当前工作表" onClick={() => { setPreviewedListFieldId(null); setBoundSheetId(activeSheet.id); }}>当前</button>}</div>
           <div className="field-list">
             {activeFieldSet?.fields.map((field) => {
               const result = results.get(field.id);
               return (
-                <article key={field.id} data-field-id={field.id} className={`field-card ${field.type === "number" && !result?.error ? "result-card" : ""} ${result?.error ? "field-error" : ""}`}>
-                  <div className="field-title"><span className={`type-pill ${field.type}`}>{field.type.toUpperCase()}</span><button className="field-name" onClick={() => openEditField(field)}>{field.name}</button><button className="field-delete" aria-label={`删除 ${field.name}`} onClick={() => void deleteField(field.id)}><Trash2 size={13} /></button></div>
-                  <button className="formula-preview" onClick={() => openEditField(field)}><code>{field.formula}</code></button>
+                <article key={field.id} data-field-id={field.id} className={`field-card ${field.type === "number" && !result?.error ? "result-card" : ""} ${result?.error ? "field-error" : ""} ${previewedListFieldId === field.id ? "previewing-list" : ""}`}>
+                  <button className="field-interaction-layer" aria-label={field.type === "list" ? `单击显示 ${field.name} 的单元格范围，双击编辑` : `双击编辑 ${field.name}`} onClick={field.type === "list" ? () => previewListField(field) : undefined} onDoubleClick={() => openEditField(field)} />
+                  <div className="field-title"><span className={`type-pill ${field.type}`}>{field.type.toUpperCase()}</span><span className="field-name">{field.name}</span><button className="field-delete" aria-label={`删除 ${field.name}`} onClick={() => void deleteField(field.id)} onDoubleClick={(event) => event.stopPropagation()}><Trash2 size={13} /></button></div>
+                  <div className="formula-preview"><code>{field.formula}</code></div>
                   {result?.error ? <div className="field-error-message"><AlertCircle size={12} /> {result.error}</div>
                     : result?.value?.kind === "list" ? <div className="field-result"><span>{result.value.addresses.length} 个单元格</span><strong>{result.value.addresses.length ? `${result.value.addresses[0]}:${result.value.addresses.at(-1)}` : "空列表"}</strong></div>
                     : result?.value?.kind === "number" ? <div className="result-value">{formatNumber(result.value.value)}</div> : null}

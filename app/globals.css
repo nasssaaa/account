@@ -123,6 +123,8 @@ button { color: inherit; font: inherit; }
 .excel-grid tbody tr:hover td { background: #232323; }
 .excel-grid td.range-selected { background: rgba(22,137,216,.16); }
 .excel-grid tbody tr:hover td.range-selected { background: rgba(22,137,216,.22); }
+.excel-grid td.list-previewed { background: rgba(39,174,150,.24); color: #d6fff7; }
+.excel-grid tbody tr:hover td.list-previewed { background: rgba(39,174,150,.31); }
 .excel-grid td.range-top { border-top: 2px solid #1689d8; }
 .excel-grid td.range-bottom { border-bottom: 2px solid #1689d8; }
 .excel-grid td.range-left { border-left: 2px solid #1689d8; }
@@ -147,18 +149,21 @@ button { color: inherit; font: inherit; }
 .status-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(137,209,133,.08); }
 .status-dot.warning { background: #cca700; box-shadow: 0 0 0 3px rgba(204,167,0,.08); }
 .field-list { margin-top: 13px; display: grid; gap: 8px; }
-.field-card { padding: 10px; border: 1px solid #343434; border-radius: 6px; background: #202020; }
+.field-card { position: relative; padding: 10px; border: 1px solid #343434; border-radius: 6px; background: #202020; }
 .field-card:hover { border-color: #494949; }
+.field-card.previewing-list { border-color: #278f80; box-shadow: 0 0 0 1px rgba(39,143,128,.2); }
+.field-interaction-layer { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 6px; background: transparent; }
+.field-interaction-layer:focus-visible { outline: 2px solid #1689d8; outline-offset: 1px; }
 .field-title { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 7px; }
-.field-name { padding: 0; border: 0; background: transparent; color: #e0e0e0; font-family: var(--font-geist-mono); font-size: 12px; font-weight: 600; text-align: left; cursor: pointer; }
+.field-name { min-width: 0; overflow: hidden; color: #e0e0e0; font-family: var(--font-geist-mono); font-size: 12px; font-weight: 600; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .field-title svg { color: #666; }
-.field-delete { width: 22px; height: 22px; border: 0; border-radius: 3px; background: transparent; display: grid; place-items: center; opacity: 0; cursor: pointer; }
+.field-delete { position: relative; z-index: 2; width: 22px; height: 22px; border: 0; border-radius: 3px; background: transparent; display: grid; place-items: center; opacity: 0; cursor: pointer; }
 .field-card:hover .field-delete { opacity: 1; }
 .field-delete:hover { background: #3b2727; }
 .type-pill { padding: 2px 5px; border-radius: 3px; font-family: var(--font-geist-mono); font-size: 9px; letter-spacing: .04em; }
 .type-pill.list { color: #72c9bc; background: #173936; }
 .type-pill.number { color: #d8a9d2; background: #40263d; }
-.formula-preview { width: 100%; margin: 8px 0; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
+.formula-preview { width: 100%; margin: 8px 0; padding: 0; border: 0; background: transparent; text-align: left; }
 .field-card code { display: block; color: #9d9d9d; font-family: var(--font-geist-mono); font-size: 10px; line-height: 1.55; overflow-wrap: anywhere; white-space: normal; }
 .field-result { padding-top: 8px; display: flex; justify-content: space-between; border-top: 1px solid #303030; color: #707070; font-size: 10px; }
 .field-result strong { color: #9a9a9a; font-family: var(--font-geist-mono); font-weight: 500; }

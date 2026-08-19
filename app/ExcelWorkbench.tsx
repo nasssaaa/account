@@ -21,7 +21,7 @@ import {
   removeFieldSet, removeSavedWorkbook, type SavedWorkbookRecord,
 } from "./fieldset-storage";
 import { columnToIndex, evaluateFieldSet, indexToColumn } from "./formula-engine";
-import FormulaEditor from "./FormulaEditor";
+import FormulaEditor, { type FormulaEditorHandle } from "./FormulaEditor";
 import {
   diagnosticFromError, FORMULA_CONDITIONS, FORMULA_FUNCTIONS, syntaxDiagnostics,
   type FormulaEditorDiagnostic, type FormulaHelp,
@@ -107,6 +107,8 @@ export default function ExcelWorkbench() {
   const fieldSetInputRef = useRef<HTMLInputElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
   const gridWrapRef = useRef<HTMLDivElement>(null);
+  const fieldNameInputRef = useRef<HTMLInputElement>(null);
+  const formulaEditorRef = useRef<FormulaEditorHandle>(null);
   const cursorModeRef = useRef<CursorMode>("default");
   const isSelectingCellsRef = useRef(false);
 
@@ -162,6 +164,15 @@ export default function ExcelWorkbench() {
     const timer = window.setTimeout(() => setNotice(null), 4200);
     return () => window.clearTimeout(timer);
   }, [notice]);
+
+  useEffect(() => {
+    if (!dialog) return;
+    const frame = window.requestAnimationFrame(() => {
+      fieldNameInputRef.current?.focus();
+      fieldNameInputRef.current?.select();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [dialog]);
 
   useEffect(() => {
     const releasePointer = () => {
@@ -777,7 +788,7 @@ export default function ExcelWorkbench() {
             <>
               <div className="panel-heading"><span>公式参考</span><FunctionSquare size={15} /></div>
               <div className="formula-reference">
-                <section><span className="type-pill list">LIST</span><strong>动态列表</strong><code>F2:end(C, value is number)</code><small>start/end 返回单元格，可与固定单元格自由组合</small></section>
+                <section><span className="type-pill list">LIST</span><strong>动态列表</strong><code>start(C, value is number, 2):end(C, value is number, 2)</code><small>第三个参数指定正数第几个或倒数第几个；省略时为 1</small></section>
                 <section><span className="type-pill list">LIST</span><strong>固定区域</strong><code>A1:A10</code><small>也支持离散列表 (A1,A3,C5)</small></section>
                 <section><span className="type-pill number">NUMBER</span><strong>列表聚合</strong><code>sum(income) - sum(cost)</code><small>支持 sum、average、count、min、max</small></section>
                 <section><span className="type-pill number">NUMBER</span><strong>字段运算</strong><code>revenue * rate + adjustment</code><small>Number 字段之间支持 + - * / 和括号</small></section>
@@ -935,13 +946,14 @@ export default function ExcelWorkbench() {
 
           <div className="formula-dialog-meta">
             <div className="field-type-control"><span>字段类型</span><div className="segmented" role="group" aria-label="字段类型"><button className={draft.type === "list" ? "active" : ""} onClick={() => { setFormulaContextHelp(null); setDraft((current) => ({ ...current, type: "list" })); }}>List</button><button className={draft.type === "number" ? "active" : ""} onClick={() => { setFormulaContextHelp(null); setDraft((current) => ({ ...current, type: "number" })); }}>Number</button></div></div>
-            <label>字段名称<input value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} placeholder={draft.type === "list" ? "例如 income" : "例如 total"} />{draftNameError && <small className="field-name-error"><AlertCircle size={12} /> {draftNameError}</small>}</label>
+            <label>字段名称<input ref={fieldNameInputRef} value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); formulaEditorRef.current?.focus(); } }} placeholder={draft.type === "list" ? "例如 income" : "例如 total"} />{draftNameError && <small className="field-name-error"><AlertCircle size={12} /> {draftNameError}</small>}</label>
           </div>
 
           <div className="formula-workspace">
             <div className="formula-editor-column">
               <div className="formula-editor-heading"><span>计算公式</span><small>{boundSheet.name}</small></div>
               <FormulaEditor
+                ref={formulaEditorRef}
                 value={draft.formula}
                 fieldType={draft.type}
                 fields={formulaEditorFields}
@@ -961,7 +973,7 @@ export default function ExcelWorkbench() {
                 <span>返回 <em>{formulaContextHelp.returns}</em></span>
               </> : <>
                 <strong>{draft.type === "list" ? "创建单元格列表" : "计算数值结果"}</strong>
-                <p>{draft.type === "list" ? "输入函数、列名或单元格地址时会自动提示。start 和 end 返回单元格，可与固定地址组成范围。" : "输入函数或字段名时会自动补全。List 字段需要先用聚合函数转换为 Number。"}</p>
+                <p>{draft.type === "list" ? "输入函数、列名或单元格地址时会自动提示。start/end 的第三个正整数参数指定正数或倒数第几个匹配项。" : "输入函数或字段名时会自动补全。List 字段需要先用聚合函数转换为 Number。"}</p>
                 <div className="formula-help-functions">{FORMULA_FUNCTIONS.filter((item) => item.availableFor.includes(draft.type)).map((item) => <button key={item.name} onClick={() => setFormulaContextHelp(item)}><code>{item.name}()</code><span>{item.description}</span></button>)}</div>
                 {draft.type === "list" && <div className="condition-hints"><small>可用条件</small>{FORMULA_CONDITIONS.slice(0, 4).map((condition) => <code key={condition.label}>{condition.label}</code>)}</div>}
               </>}

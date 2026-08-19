@@ -44,3 +44,25 @@ test("treats start and end as cell endpoints in mixed ranges", () => {
   const reverse = resolveList("start(C, value is number):F8", salesSheet);
   assert.deepEqual(reverse.addresses, list.addresses);
 });
+
+test("start and end support forward and reverse match ordinals", () => {
+  const list = resolveList("start(C, value is number, 3):end(C, value is number, 2)", salesSheet);
+  assert.deepEqual(list.addresses, ["C4", "C5", "C6", "C7"]);
+});
+
+test("start and end keep the first match as the default ordinal", () => {
+  const implicit = resolveList("start(C, value is number):end(C, value is number)", salesSheet);
+  const explicit = resolveList("start(C, value is number, 1):end(C, value is number, 1)", salesSheet);
+  assert.deepEqual(explicit, implicit);
+});
+
+test("start and end reject invalid or unavailable ordinals", () => {
+  assert.throws(
+    () => resolveList("start(C, value is number, 0):end(C, value is number)", salesSheet),
+    /第三个参数必须是大于 0 的整数/,
+  );
+  assert.throws(
+    () => resolveList("start(C, value is number, 8):end(C, value is number)", salesSheet),
+    /第 8 个/,
+  );
+});

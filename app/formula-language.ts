@@ -21,8 +21,8 @@ export interface FormulaFunction extends FormulaHelp {
 }
 
 export const FORMULA_FUNCTIONS: FormulaFunction[] = [
-  { name: "start", signature: "start(column, condition)", description: "查找列中第一个符合条件的单元格", detail: "返回单元格地址，可作为列表范围的任意一端。", returns: "Cell", snippet: "start(${1:C}, ${2:value is number})", availableFor: ["list"] },
-  { name: "end", signature: "end(column, condition)", description: "查找列中最后一个符合条件的单元格", detail: "返回单元格地址，可与 F2 等固定单元格组成范围。", returns: "Cell", snippet: "end(${1:C}, ${2:value is number})", availableFor: ["list"] },
+  { name: "start", signature: "start(column, condition, index = 1)", description: "从上往下查找第 index 个符合条件的单元格", detail: "第三个参数必须是正整数，省略时为 1。返回单元格地址，可作为列表范围的任意一端。", returns: "Cell", snippet: "start(${1:C}, ${2:value is number}, ${3:1})", availableFor: ["list"] },
+  { name: "end", signature: "end(column, condition, index = 1)", description: "从下往上查找倒数第 index 个符合条件的单元格", detail: "第三个参数必须是正整数，省略时为 1。返回单元格地址，可与 F2 等固定单元格组成范围。", returns: "Cell", snippet: "end(${1:C}, ${2:value is number}, ${3:1})", availableFor: ["list"] },
   { name: "filter", signature: "filter(column:column, condition)", description: "筛选列中所有符合条件的单元格", detail: "例如 filter(C:C, value > 0)。", returns: "List", snippet: "filter(${1:C}:${1:C}, ${2:value is number})", availableFor: ["list"] },
   { name: "sum", signature: "sum(list)", description: "求列表中所有数值的总和", detail: "参数必须是 List 字段。", returns: "Number", snippet: "sum(${1:list})", availableFor: ["number"] },
   { name: "average", signature: "average(list)", description: "计算列表中数值的平均值", detail: "空列表或没有数值时会报错。", returns: "Number", snippet: "average(${1:list})", availableFor: ["number"] },

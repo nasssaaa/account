@@ -93,6 +93,29 @@ function makeRange(
 
 interface CellReference { row: number; column: number; }
 
+function splitTopLevelArguments(source: string): string[] {
+  const argumentsList: string[] = [];
+  let start = 0;
+  let depth = 0;
+  let quote: "'" | '"' | null = null;
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index];
+    if (quote) {
+      if (character === quote && source[index - 1] !== "\\") quote = null;
+      continue;
+    }
+    if (character === "'" || character === '"') quote = character;
+    else if (character === "(") depth += 1;
+    else if (character === ")") depth = Math.max(0, depth - 1);
+    else if (character === "," && depth === 0) {
+      argumentsList.push(source.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  argumentsList.push(source.slice(start).trim());
+  return argumentsList;
+}
+
 function splitTopLevelRange(source: string): [string, string] | null {
   let depth = 0;
   let quote: "'" | '"' | null = null;
@@ -124,23 +147,35 @@ function resolveRangeEndpoint(source: string, sheet: ParsedSheet): CellReference
     return { row, column };
   }
 
-  const dynamic = source.match(/^(start|end)\(\s*([A-Z]+)\s*,\s*(.+)\)$/i);
+  const dynamic = source.match(/^(start|end)\(([\s\S]*)\)$/i);
   if (!dynamic) throw new Error(`无效的列表范围端点：${source}`);
   const direction = dynamic[1].toLowerCase();
-  const columnName = dynamic[2].toUpperCase();
+  const args = splitTopLevelArguments(dynamic[2]);
+  if (args.length < 2 || args.length > 3 || args.some((argument) => !argument)) {
+    throw new Error(`${dynamic[1]}() 需要列、条件和可选的序号三个参数`);
+  }
+  const columnName = args[0].toUpperCase();
+  if (!/^[A-Z]+$/.test(columnName)) throw new Error(`无效列名：${args[0]}`);
   const column = columnToIndex(columnName);
   if (column >= sheet.colCount) throw new Error(`工作表中不存在 ${columnName} 列`);
+  const ordinalSource = args[2] ?? "1";
+  if (!/^\d+$/.test(ordinalSource) || Number(ordinalSource) < 1) {
+    throw new Error(`${dynamic[1]}() 的第三个参数必须是大于 0 的整数`);
+  }
+  const ordinal = Number(ordinalSource);
+  let matchedCount = 0;
 
   if (direction === "start") {
     for (let row = 0; row < sheet.rowCount; row += 1) {
-      if (matchesCondition(valueAt(sheet, row, column), dynamic[3])) return { row, column };
+      if (matchesCondition(valueAt(sheet, row, column), args[1]) && ++matchedCount === ordinal) return { row, column };
     }
   } else {
     for (let row = sheet.rowCount - 1; row >= 0; row -= 1) {
-      if (matchesCondition(valueAt(sheet, row, column), dynamic[3])) return { row, column };
+      if (matchesCondition(valueAt(sheet, row, column), args[1]) && ++matchedCount === ordinal) return { row, column };
     }
   }
-  throw new Error(`${dynamic[1]}(${columnName}, ...) 没有找到符合条件的单元格`);
+  const orderLabel = direction === "start" ? `第 ${ordinal} 个` : `倒数第 ${ordinal} 个`;
+  throw new Error(`${dynamic[1]}(${columnName}, ...) 没有找到符合条件的${orderLabel}单元格`);
 }
 
 export function resolveList(formula: string, sheet: ParsedSheet): ListValue {

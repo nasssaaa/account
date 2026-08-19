@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import type { editor as MonacoEditor, languages as MonacoLanguages } from "monaco-editor";
 import type { FieldType } from "./domain";
 import {
@@ -26,6 +26,10 @@ interface FormulaEditorProps {
   onContextHelpChange: (help: FormulaHelp | null) => void;
 }
 
+export interface FormulaEditorHandle {
+  focus(): void;
+}
+
 type MonacoApi = typeof import("monaco-editor/editor/editor.api.js");
 
 function fieldHelp(field: FormulaFieldSuggestion): FormulaHelp {
@@ -38,12 +42,20 @@ function fieldHelp(field: FormulaFieldSuggestion): FormulaHelp {
   };
 }
 
-export default function FormulaEditor(props: FormulaEditorProps) {
+const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(function FormulaEditor(props, forwardedRef) {
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<MonacoEditor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<MonacoApi | null>(null);
   const changingInternallyRef = useRef(false);
+  const focusWhenReadyRef = useRef(false);
   const latestRef = useRef(props);
+
+  useImperativeHandle(forwardedRef, () => ({
+    focus() {
+      if (editorRef.current) editorRef.current.focus();
+      else focusWhenReadyRef.current = true;
+    },
+  }), []);
 
   useEffect(() => {
     latestRef.current = props;
@@ -120,11 +132,17 @@ export default function FormulaEditor(props: FormulaEditorProps) {
           const word = model.getWordUntilPosition(position);
           const range = new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn);
           const suggestions: MonacoLanguages.CompletionItem[] = [];
-          const conditionContext = /(?:start|end|filter)\([^)]*,\s*[^)]*$/i.test(prefix);
+          const ordinalContext = /(?:start|end)\([^,)]*,[^,)]*,\s*\d*$/i.test(prefix);
+          const conditionContext = /(?:start|end)\([^,)]*,\s*[^,)]*$/i.test(prefix)
+            || /filter\([^,)]*,\s*[^)]*$/i.test(prefix);
           const columnContext = /(?:start|end)\(\s*[A-Z]*$/i.test(prefix);
           const listArgumentContext = /(?:sum|average|avg|count|min|max)\(\s*[\p{L}\p{N}_]*$/iu.test(prefix);
 
-          if (conditionContext) {
+          if (ordinalContext) {
+            for (let ordinal = 1; ordinal <= 5; ordinal += 1) {
+              suggestions.push({ label: String(ordinal), kind: monaco.languages.CompletionItemKind.Value, insertText: String(ordinal), detail: ordinal === 1 ? "第一个 / 倒数第一个（默认）" : `第 ${ordinal} 个 / 倒数第 ${ordinal} 个`, range });
+            }
+          } else if (conditionContext) {
             for (const condition of FORMULA_CONDITIONS) {
               suggestions.push({ label: condition.label, kind: monaco.languages.CompletionItemKind.Keyword, insertText: condition.label, detail: condition.description, range });
             }
@@ -180,9 +198,9 @@ export default function FormulaEditor(props: FormulaEditorProps) {
           const match = prefix.match(/([\p{L}_][\p{L}\p{N}_]*)\([^()]*$/u);
           const item = match ? FORMULA_FUNCTIONS.find((entry) => entry.name === match[1].toLowerCase()) : undefined;
           if (!item) return null;
-          const activeParameter = prefix.slice(prefix.lastIndexOf("(") + 1).includes(",") ? 1 : 0;
+          const activeParameter = Math.min(2, (prefix.slice(prefix.lastIndexOf("(") + 1).match(/,/g) ?? []).length);
           const parameters = item.name === "start" || item.name === "end"
-            ? [{ label: "column", documentation: "目标列，例如 C" }, { label: "condition", documentation: "匹配条件，例如 value is number" }]
+            ? [{ label: "column", documentation: "目标列，例如 C" }, { label: "condition", documentation: "匹配条件，例如 value is number" }, { label: "index = 1", documentation: item.name === "start" ? "从上往下第几个匹配项，必须是正整数" : "从下往上倒数第几个匹配项，必须是正整数" }]
             : item.name === "filter"
               ? [{ label: "column:column", documentation: "列范围，例如 C:C" }, { label: "condition", documentation: "筛选条件" }]
               : [{ label: "list", documentation: "List 类型字段" }];
@@ -253,7 +271,10 @@ export default function FormulaEditor(props: FormulaEditorProps) {
         const call = prefix.match(/([\p{L}_][\p{L}\p{N}_]*)\([^()]*$/u)?.[1];
         latestRef.current.onContextHelpChange(call ? formulaHelpForName(call) : null);
       }));
-      editor.focus();
+      if (focusWhenReadyRef.current) {
+        focusWhenReadyRef.current = false;
+        editor.focus();
+      }
     })();
 
     return () => {
@@ -297,4 +318,6 @@ export default function FormulaEditor(props: FormulaEditorProps) {
   }, [props.diagnostics]);
 
   return <div className="monaco-formula-shell"><div ref={containerRef} className="monaco-formula-editor" /><div className="formula-editor-status"><span>Ctrl+Space 补全</span><span>Ctrl+S 保存</span></div></div>;
-}
+});
+
+export default FormulaEditor;

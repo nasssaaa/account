@@ -203,9 +203,11 @@ button { color: inherit; font: inherit; }
 .field-dialog textarea { min-height: 92px; padding: 9px; resize: vertical; line-height: 1.5; }
 .field-dialog input:focus, .field-dialog textarea:focus, .name-dialog input:focus { border-color: #1689d8; box-shadow: 0 0 0 1px #1689d8; }
 .segmented { width: 190px; display: grid; grid-template-columns: 1fr 1fr; border: 1px solid #414141; border-radius: 4px; overflow: hidden; }
-.segmented button { height: 29px; border: 0; background: #202020; color: #888; font-family: var(--font-geist-mono); font-size: 11px; }
+.segmented button { height: 29px; padding: 0 7px; display: flex; align-items: center; justify-content: space-between; gap: 5px; border: 0; background: #202020; color: #888; font-family: var(--font-geist-mono); font-size: 11px; }
 .segmented button + button { border-left: 1px solid #414141; }
 .segmented button.active { background: #164c6d; color: #d8efff; }
+.segmented kbd { padding: 2px 4px; border: 1px solid #454545; border-radius: 3px; background: #191919; color: #696969; font: 7px var(--font-geist-mono); }
+.segmented button.active kbd { border-color: #367da5; background: #123e58; color: #9ac9e4; }
 .syntax-help { margin-top: 9px; padding: 8px 9px; border-left: 2px solid #3f7899; background: #20272b; color: #7f9cae; font-family: var(--font-geist-mono); font-size: 9px; line-height: 1.5; }
 .field-dialog footer, .name-dialog footer { margin-top: 18px; display: flex; justify-content: flex-end; gap: 7px; }
 .primary, .secondary { height: 31px; padding: 0 12px; border-radius: 4px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }

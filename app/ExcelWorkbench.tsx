@@ -175,6 +175,21 @@ export default function ExcelWorkbench() {
   }, [dialog]);
 
   useEffect(() => {
+    if (!dialog) return;
+    const switchFieldType = (event: KeyboardEvent) => {
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const type = event.code === "Digit1" ? "list" : event.code === "Digit2" ? "number" : null;
+      if (!type) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setFormulaContextHelp(null);
+      setDraft((current) => current.type === type ? current : { ...current, type });
+    };
+    window.addEventListener("keydown", switchFieldType, true);
+    return () => window.removeEventListener("keydown", switchFieldType, true);
+  }, [dialog]);
+
+  useEffect(() => {
     const releasePointer = () => {
       setPressedButton(null);
       isSelectingCellsRef.current = false;
@@ -945,7 +960,7 @@ export default function ExcelWorkbench() {
           <header><div><span className="eyebrow">{dialog.mode === "create" ? "新建字段" : "编辑并创建新版本"}</span><h2 id="field-dialog-title">公式编辑器</h2></div><button aria-label="关闭" onClick={() => setDialog(null)}><X size={18} /></button></header>
 
           <div className="formula-dialog-meta">
-            <div className="field-type-control"><span>字段类型</span><div className="segmented" role="group" aria-label="字段类型"><button className={draft.type === "list" ? "active" : ""} onClick={() => { setFormulaContextHelp(null); setDraft((current) => ({ ...current, type: "list" })); }}>List</button><button className={draft.type === "number" ? "active" : ""} onClick={() => { setFormulaContextHelp(null); setDraft((current) => ({ ...current, type: "number" })); }}>Number</button></div></div>
+            <div className="field-type-control"><span>字段类型</span><div className="segmented" role="group" aria-label="字段类型"><button aria-keyshortcuts="Alt+1" title="切换为 List（Alt+1）" className={draft.type === "list" ? "active" : ""} onClick={() => { setFormulaContextHelp(null); setDraft((current) => ({ ...current, type: "list" })); }}><span>List</span><kbd>Alt+1</kbd></button><button aria-keyshortcuts="Alt+2" title="切换为 Number（Alt+2）" className={draft.type === "number" ? "active" : ""} onClick={() => { setFormulaContextHelp(null); setDraft((current) => ({ ...current, type: "number" })); }}><span>Number</span><kbd>Alt+2</kbd></button></div></div>
             <label>字段名称<input ref={fieldNameInputRef} value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); formulaEditorRef.current?.focus(); } }} placeholder={draft.type === "list" ? "例如 income" : "例如 total"} />{draftNameError && <small className="field-name-error"><AlertCircle size={12} /> {draftNameError}</small>}</label>
           </div>
 

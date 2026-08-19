@@ -814,7 +814,7 @@ export default function ExcelWorkbench() {
         <aside className="variable-panel">
           <div className="variable-head">
             <div><span className="eyebrow">字段集</span><select className="fieldset-select" value={activeFieldSet?.id ?? ""} onChange={(event) => { setPreviewedListFieldId(null); setActiveFieldSetId(event.target.value); }} aria-label="选择字段集">{fieldSets.length === 0 && <option value="">尚未创建字段集</option>}{fieldSets.map((fieldSet) => <option key={fieldSet.id} value={fieldSet.id}>{fieldSet.name}</option>)}</select></div>
-            <button className="icon-button" aria-label="新建字段" onClick={openCreateField}><Plus size={17} /></button>
+            <button className="icon-button" aria-label="新建字段集" title="新建字段集" onClick={() => setIsFieldSetNameOpen(true)}><Plus size={17} /></button>
           </div>
           <div className="target-binding"><Link2 size={13} /><span>应用到</span><select value={boundSheet.id} onChange={(event) => { setPreviewedListFieldId(null); setBoundSheetId(event.target.value); }} aria-label="字段集目标工作表">{workbook.sheets.map((sheet) => <option key={sheet.id} value={sheet.id}>{sheet.name}</option>)}</select>{boundSheet.id !== activeSheet.id && <button aria-label="应用到当前工作表" onClick={() => { setPreviewedListFieldId(null); setBoundSheetId(activeSheet.id); }}>当前</button>}</div>
           <div className="field-list">

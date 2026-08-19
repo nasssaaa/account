@@ -168,6 +168,9 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
                 documentation: `${item.description}\n\n返回：${item.returns}`,
                 sortText: `0_${item.name}`,
                 filterText: item.name,
+                command: ["sum", "average", "count", "min", "max"].includes(item.name)
+                  ? { id: "editor.action.triggerSuggest", title: "继续补全 List 字段" }
+                  : undefined,
                 range,
               });
             }
@@ -175,7 +178,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               ? current.fields.filter((field) => field.type === "list")
               : current.fieldType === "number" ? current.fields : [];
             for (const field of fieldCandidates) {
-              suggestions.push({ label: field.name, kind: monaco.languages.CompletionItemKind.Variable, insertText: field.name, detail: `${field.type.toUpperCase()} · ${field.preview}`, documentation: field.formula, sortText: `1_${field.name}`, filterText: field.name, range });
+              suggestions.push({ label: field.name, kind: monaco.languages.CompletionItemKind.Variable, insertText: field.name, detail: `${field.type.toUpperCase()} · ${field.preview}`, documentation: field.formula, sortText: `1_${field.name}`, filterText: listArgumentContext ? `list ${field.name}` : field.name, range });
             }
           }
           return { suggestions };
@@ -255,6 +258,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
           showValues: true,
           showSnippets: true,
           selectionMode: "always",
+          snippetsPreventQuickSuggestions: false,
         },
         parameterHints: { enabled: true },
         fixedOverflowWidgets: true,

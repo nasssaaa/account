@@ -143,7 +143,18 @@ button { color: inherit; font: inherit; }
 .variable-head { display: flex; align-items: center; justify-content: space-between; }
 .fieldset-select { display: block; width: 220px; margin: 5px 0 0; padding: 0 20px 0 0; border: 0; outline: 0; background: transparent; color: #eee; font-size: 15px; font-weight: 600; }
 .fieldset-select option, .target-binding option { background: #252526; color: #ddd; }
+.workbook-binding-card { margin-top: 13px; padding: 9px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; border: 1px solid #383838; border-radius: 6px; background: #202020; }
+.workbook-binding-card.applied { border-color: #315e4b; background: #1e2924; }
+.workbook-binding-title { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; color: #858585; font-size: 9px; }
+.workbook-binding-title svg { color: #6f8f9f; }
+.workbook-binding-title em { margin-left: auto; display: inline-flex; align-items: center; gap: 3px; color: #89d185; font-size: 8px; font-style: normal; }
+.workbook-binding-card > strong { min-width: 0; overflow: hidden; color: #ddd; font-size: 11px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+.workbook-binding-card > small { min-width: 0; overflow: hidden; color: #707070; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.workbook-binding-card > button { grid-column: 2; grid-row: 2 / span 2; min-width: 58px; padding: 0 8px; border: 1px solid #236d9b; border-radius: 4px; background: #14577f; color: #d4efff; font-size: 9px; }
+.workbook-binding-card > button:hover:not(:disabled) { background: #176d9f; }
+.workbook-binding-card > button:disabled { border-color: #365044; background: #263b31; color: #77a989; }
 .target-binding { margin-top: 13px; padding: 8px 9px; display: flex; align-items: center; gap: 7px; color: #8f8f8f; background: #202020; border: 1px solid #333; border-radius: 5px; font-size: 11px; }
+.workbook-binding-card + .target-binding { margin-top: 6px; }
 .target-binding strong { color: #ccc; font-weight: 500; }
 .target-binding select { min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; color: #ccc; font-size: 11px; }
 .target-binding button { border: 0; border-radius: 3px; background: #17496a; color: #bce3fc; font-size: 9px; }

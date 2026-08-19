@@ -7,6 +7,13 @@ export interface SavedWorkbookRecord {
   updatedAt: number;
 }
 
+export interface WorkbookFieldSetBinding {
+  workbookId: string;
+  fieldSetId: string;
+  sheetId: string;
+  updatedAt: number;
+}
+
 interface LocalDatabase extends DBSchema {
   fieldsets: {
     key: string;
@@ -18,11 +25,16 @@ interface LocalDatabase extends DBSchema {
     value: SavedWorkbookRecord;
     indexes: { "by-updated": number };
   };
+  workbookBindings: {
+    key: string;
+    value: WorkbookFieldSetBinding;
+    indexes: { "by-fieldset": string };
+  };
 }
 
 const databasePromise = typeof window === "undefined"
   ? null
-  : openDB<LocalDatabase>("excel-field-parser", 2, {
+  : openDB<LocalDatabase>("excel-field-parser", 3, {
       upgrade(database, oldVersion) {
         if (oldVersion < 1) {
           const store = database.createObjectStore("fieldsets", { keyPath: "id" });
@@ -31,6 +43,10 @@ const databasePromise = typeof window === "undefined"
         if (oldVersion < 2) {
           const store = database.createObjectStore("workbooks", { keyPath: "id" });
           store.createIndex("by-updated", "updatedAt");
+        }
+        if (oldVersion < 3) {
+          const store = database.createObjectStore("workbookBindings", { keyPath: "workbookId" });
+          store.createIndex("by-fieldset", "fieldSetId");
         }
       },
     });
@@ -96,4 +112,30 @@ export async function removeSavedWorkbook(id: string): Promise<void> {
   const database = await databasePromise;
   if (!database) return;
   await database.delete("workbooks", id);
+}
+
+export async function loadWorkbookFieldSetBindings(): Promise<WorkbookFieldSetBinding[]> {
+  const database = await databasePromise;
+  return database ? database.getAll("workbookBindings") : [];
+}
+
+export async function persistWorkbookFieldSetBinding(binding: WorkbookFieldSetBinding): Promise<void> {
+  const database = await databasePromise;
+  if (!database) return;
+  await database.put("workbookBindings", binding);
+}
+
+export async function removeWorkbookFieldSetBinding(workbookId: string): Promise<void> {
+  const database = await databasePromise;
+  if (!database) return;
+  await database.delete("workbookBindings", workbookId);
+}
+
+export async function removeBindingsForFieldSet(fieldSetId: string): Promise<void> {
+  const database = await databasePromise;
+  if (!database) return;
+  const workbookIds = await database.getAllKeysFromIndex("workbookBindings", "by-fieldset", fieldSetId);
+  const transaction = database.transaction("workbookBindings", "readwrite");
+  const deletes = workbookIds.map((workbookId) => transaction.store.delete(workbookId));
+  await Promise.all([...deletes, transaction.done]);
 }

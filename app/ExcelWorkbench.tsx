@@ -79,6 +79,7 @@ export default function ExcelWorkbench() {
   const [isFieldSetNameOpen, setIsFieldSetNameOpen] = useState(false);
   const [fieldSetName, setFieldSetName] = useState("");
   const [fieldSetPendingDelete, setFieldSetPendingDelete] = useState<FieldSet | null>(null);
+  const [expandedFieldSetGroups, setExpandedFieldSetGroups] = useState<Set<string>>(() => new Set());
   const [cursorMode, setCursorMode] = useState<CursorMode>("default");
   const [pressedButton, setPressedButton] = useState<"left" | "right" | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -176,6 +177,20 @@ export default function ExcelWorkbench() {
   const activeSheet = workbook.sheets.find((sheet) => sheet.id === activeSheetId) ?? workbook.sheets[0];
   const boundSheet = workbook.sheets.find((sheet) => sheet.id === boundSheetId) ?? workbook.sheets[0];
   const activeFieldSet = fieldSets.find((item) => item.id === activeFieldSetId) ?? fieldSets[0];
+  const fieldSetGroups = useMemo(() => {
+    const groups = new Map<string, FieldSet[]>();
+    for (const fieldSet of fieldSets) {
+      const versions = groups.get(fieldSet.name) ?? [];
+      versions.push(fieldSet);
+      groups.set(fieldSet.name, versions);
+    }
+    return [...groups.entries()]
+      .map(([name, versions]) => ({
+        name,
+        versions: versions.sort((left, right) => right.version - left.version || right.updatedAt - left.updatedAt),
+      }))
+      .sort((left, right) => right.versions[0].updatedAt - left.versions[0].updatedAt);
+  }, [fieldSets]);
   const results = useMemo(
     () => activeFieldSet && boundSheet ? evaluateFieldSet(activeFieldSet.fields, boundSheet) : new Map(),
     [activeFieldSet, boundSheet],
@@ -352,12 +367,30 @@ export default function ExcelWorkbench() {
       await Promise.all(targets.map((item) => removeFieldSet(item.id)));
       const remaining = fieldSets.filter((item) => item.name !== fieldSetPendingDelete.name);
       setFieldSets(remaining);
+      setExpandedFieldSetGroups((current) => {
+        const next = new Set(current);
+        next.delete(fieldSetPendingDelete.name);
+        return next;
+      });
       if (targets.some((item) => item.id === activeFieldSetId)) setActiveFieldSetId(remaining[0]?.id ?? "");
       setNotice({ kind: "success", text: `字段集 ${fieldSetPendingDelete.name} 已删除` });
       setFieldSetPendingDelete(null);
     } catch {
       setNotice({ kind: "error", text: "字段集删除失败，请重试" });
     }
+  };
+
+  const toggleFieldSetGroup = (name: string, latestVersionId: string) => {
+    setActiveFieldSetId((current) => {
+      const currentFieldSet = fieldSets.find((item) => item.id === current);
+      return currentFieldSet?.name === name ? current : latestVersionId;
+    });
+    setExpandedFieldSetGroups((current) => {
+      const next = new Set(current);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
   };
 
   const importFieldSet = async (file?: File) => {
@@ -606,12 +639,27 @@ export default function ExcelWorkbench() {
               <div className="panel-heading"><span>字段集库</span><button className="inline-icon" aria-label="新建字段集" onClick={() => setIsFieldSetNameOpen(true)}><Plus size={15} /></button></div>
               <div className="fieldset-tools"><button onClick={() => setIsFieldSetNameOpen(true)}><CirclePlus size={14} /> 新建</button><button onClick={() => fieldSetInputRef.current?.click()}><FileJson size={14} /> 导入</button></div>
               <div className="fieldset-library">
-                {fieldSets.map((fieldSet) => <div key={fieldSet.id} className={`fieldset-row ${fieldSet.id === activeFieldSet?.id ? "selected" : ""}`}>
-                  <button className="fieldset-row-main" onClick={() => setActiveFieldSetId(fieldSet.id)}>
-                    <Layers3 size={15} /><span><strong>{fieldSet.name}</strong><small>{fieldSet.fields.length} 个字段</small></span><em>v{fieldSet.version}</em>
-                  </button>
-                  <button className="fieldset-row-delete" aria-label={`删除字段集 ${fieldSet.name}`} onClick={() => setFieldSetPendingDelete(fieldSet)}><Trash2 size={13} /></button>
-                </div>)}
+                {fieldSetGroups.map((group) => {
+                  const latest = group.versions[0];
+                  const expanded = expandedFieldSetGroups.has(group.name);
+                  const activeInGroup = activeFieldSet?.name === group.name;
+                  return <div key={group.name} className={`fieldset-group ${activeInGroup ? "active" : ""}`}>
+                    <div className="fieldset-group-head">
+                      <button className="fieldset-group-toggle" aria-expanded={expanded} onClick={() => toggleFieldSetGroup(group.name, latest.id)}>
+                        <ChevronDown className={expanded ? "expanded" : ""} size={14} />
+                        <Layers3 size={15} />
+                        <span><strong>{group.name}</strong><small>{latest.fields.length} 个字段 · {group.versions.length} 个版本</small></span>
+                        <em>v{latest.version}</em>
+                      </button>
+                      <button className="fieldset-group-delete" aria-label={`删除字段集 ${group.name}`} onClick={() => setFieldSetPendingDelete(latest)}><Trash2 size={13} /></button>
+                    </div>
+                    {expanded && <div className="fieldset-versions">
+                      {group.versions.map((fieldSet) => <button key={fieldSet.id} className={`fieldset-version-row ${fieldSet.id === activeFieldSet?.id ? "selected" : ""}`} onClick={() => setActiveFieldSetId(fieldSet.id)}>
+                        <span>版本 {fieldSet.version}</span><small>{fieldSet.fields.length} 个字段</small><time>{new Date(fieldSet.updatedAt).toLocaleDateString("zh-CN")}</time>
+                      </button>)}
+                    </div>}
+                  </div>;
+                })}
                 {fieldSets.length === 0 && <button className="empty-fieldsets" onClick={() => setIsFieldSetNameOpen(true)}><Layers3 size={20} /><strong>还没有字段集</strong><span>新建一套可复用字段规则</span></button>}
               </div>
               {activeFieldSet && <div className="library-actions"><button onClick={duplicateFieldSet}><Copy size={14} /> 复制</button><button onClick={() => downloadFieldSet(activeFieldSet)}><Save size={14} /> 导出</button><button className="danger" onClick={() => setFieldSetPendingDelete(activeFieldSet)}><Trash2 size={14} /> 删除</button></div>}

@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { FieldDefinition } from "../app/domain";
+import { evaluateFieldSet, resolveList } from "../app/formula-engine";
+import { sampleWorkbook, starterFieldSet } from "../app/sample-data";
+
+const salesSheet = sampleWorkbook.sheets[0];
+
+test("resolves a dynamic numeric list without the header", () => {
+  const list = resolveList("start(C, value is number):end(C, value is number)", salesSheet);
+  assert.deepEqual(list.addresses, ["C2", "C3", "C4", "C5", "C6", "C7", "C8"]);
+  assert.equal(list.values.length, 7);
+});
+
+test("evaluates dependent list and number fields", () => {
+  const results = evaluateFieldSet(starterFieldSet.fields, salesSheet);
+  const profit = results.get("field-profit");
+  assert.equal(profit?.error, undefined);
+  assert.deepEqual(profit?.value, { kind: "number", value: 243100 });
+});
+
+test("detects circular number dependencies", () => {
+  const fields: FieldDefinition[] = [
+    { id: "a", name: "a", type: "number", formula: "b + 1" },
+    { id: "b", name: "b", type: "number", formula: "a + 1" },
+  ];
+  const results = evaluateFieldSet(fields, salesSheet);
+  assert.match(results.get("a")?.error ?? "", /循环引用/);
+  assert.match(results.get("b")?.error ?? "", /循环引用/);
+});
+
+test("accepts the original legacy non-null condition wording", () => {
+  const list = resolveList("start(A, if(object is not null)):end(A, if(object is not null))", salesSheet);
+  assert.equal(list.addresses[0], "A1");
+  assert.equal(list.addresses.at(-1), "A8");
+});

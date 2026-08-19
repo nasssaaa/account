@@ -102,6 +102,7 @@ export default function ExcelWorkbench() {
   const [formulaContextHelp, setFormulaContextHelp] = useState<FormulaHelp | null>(null);
   const [notice, setNotice] = useState<{ kind: "error" | "success"; text: string } | null>(null);
   const [isImporting, setIsImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState<{ current: number; total: number } | null>(null);
   const [isFieldSetNameOpen, setIsFieldSetNameOpen] = useState(false);
   const [fieldSetName, setFieldSetName] = useState("");
   const [fieldSetPendingDelete, setFieldSetPendingDelete] = useState<FieldSet | null>(null);
@@ -345,29 +346,51 @@ export default function ExcelWorkbench() {
     setCellSelection((current) => ({ ...current, focus: next }));
   };
 
-  const importWorkbook = async (file?: File) => {
-    if (!file) return;
+  const importWorkbooks = async (source?: FileList | File[]) => {
+    const files = source ? Array.from(source) : [];
+    if (files.length === 0 || isImporting) return;
     setIsImporting(true);
+    setImportProgress({ current: 1, total: files.length });
     setNotice(null);
+    const imported: SavedWorkbookRecord[] = [];
+    const failures: Array<{ name: string; message: string }> = [];
     try {
-      const parsed = await parseExcelFile(file);
-      setPreviewedListFieldId(null);
-      setWorkbook(parsed);
-      setActiveSheetId(parsed.sheets[0].id);
-      setBoundSheetId(parsed.sheets[0].id);
-      setSelectedCell({ row: 0, column: 0 });
-      setCellSelection({ anchor: { row: 0, column: 0 }, focus: { row: 0, column: 0 } });
-      try {
-        const saved = await persistWorkbook(parsed);
-        setSavedWorkbooks((current) => [saved, ...current.filter((item) => item.id !== saved.id)]);
-        setNotice({ kind: "success", text: `已导入并保存 ${parsed.sheets.length} 个工作表` });
-      } catch {
-        setNotice({ kind: "error", text: "Excel 已打开，但本机保存失败，请检查浏览器存储空间" });
+      for (let index = 0; index < files.length; index += 1) {
+        const file = files[index];
+        setImportProgress({ current: index + 1, total: files.length });
+        try {
+          const parsed = await parseExcelFile(file);
+          imported.push(await persistWorkbook(parsed));
+        } catch (error) {
+          failures.push({ name: file.name, message: error instanceof Error ? error.message : "导入失败" });
+        }
       }
-    } catch (error) {
-      setNotice({ kind: "error", text: error instanceof Error ? error.message : "Excel 导入失败" });
+
+      if (imported.length > 0) {
+        const firstWorkbook = imported[0].workbook;
+        setPreviewedListFieldId(null);
+        setWorkbook(firstWorkbook);
+        setActiveSheetId(firstWorkbook.sheets[0].id);
+        setBoundSheetId(firstWorkbook.sheets[0].id);
+        setSelectedCell({ row: 0, column: 0 });
+        setCellSelection({ anchor: { row: 0, column: 0 }, focus: { row: 0, column: 0 } });
+        setSavedWorkbooks((current) => [
+          ...imported,
+          ...current.filter((item) => !imported.some((saved) => saved.id === item.id)),
+        ]);
+      }
+
+      const sheetCount = imported.reduce((total, record) => total + record.workbook.sheets.length, 0);
+      if (failures.length === 0) {
+        setNotice({ kind: "success", text: `已导入并保存 ${imported.length} 个工作簿，共 ${sheetCount} 个工作表` });
+      } else if (imported.length > 0) {
+        setNotice({ kind: "error", text: `已导入 ${imported.length} 个工作簿，${failures.length} 个失败：${failures[0].name}` });
+      } else {
+        setNotice({ kind: "error", text: `${failures[0]?.name ?? "Excel"}：${failures[0]?.message ?? "导入失败"}` });
+      }
     } finally {
       setIsImporting(false);
+      setImportProgress(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   };
@@ -735,9 +758,9 @@ export default function ExcelWorkbench() {
       onPointerDown={handlePointerDown}
       onContextMenu={handleContextMenu}
       onDragOver={(event) => event.preventDefault()}
-      onDrop={(event) => { event.preventDefault(); void importWorkbook(event.dataTransfer.files[0]); }}
+      onDrop={(event) => { event.preventDefault(); void importWorkbooks(event.dataTransfer.files); }}
     >
-      <input ref={fileInputRef} className="visually-hidden" type="file" accept=".xlsx,.xls" onChange={(event) => void importWorkbook(event.target.files?.[0])} />
+      <input ref={fileInputRef} className="visually-hidden" type="file" accept=".xlsx,.xls" multiple aria-label="导入一个或多个 Excel 工作簿" onChange={(event) => void importWorkbooks(event.target.files ?? undefined)} />
       <input ref={fieldSetInputRef} className="visually-hidden" type="file" accept=".json" onChange={(event) => void importFieldSet(event.target.files?.[0])} />
       <div ref={cursorRef} className={`custom-cursor mode-${cursorMode} ${pressedButton ? `pressed-${pressedButton}` : ""}`} data-visible="false" aria-hidden="true">
         <span className="cursor-cross horizontal" />
@@ -760,7 +783,7 @@ export default function ExcelWorkbench() {
 
       {actionMenu === "app" && <section className="action-popover app-action-popover" aria-label="应用操作菜单">
         <span className="popover-label">应用操作</span>
-        <button onClick={() => { fileInputRef.current?.click(); setActionMenu(null); }}><FolderOpen size={14} /> 导入 Excel</button>
+        <button onClick={() => { fileInputRef.current?.click(); setActionMenu(null); }}><FolderOpen size={14} /> 批量导入 Excel</button>
         <button onClick={() => { openCreateField(); setActionMenu(null); }}><Plus size={14} /> 新建字段</button>
         <button onClick={() => { setIsFieldSetNameOpen(true); setActionMenu(null); }}><Layers3 size={14} /> 新建字段集</button>
         <div className="context-separator" />
@@ -770,7 +793,7 @@ export default function ExcelWorkbench() {
 
       {actionMenu === "workbook" && <section className="action-popover workbook-action-popover" aria-label="工作簿操作菜单">
         <span className="popover-label">工作簿操作</span>
-        <button onClick={() => { fileInputRef.current?.click(); setActionMenu(null); }}><FolderOpen size={14} /> 导入新工作簿</button>
+        <button onClick={() => { fileInputRef.current?.click(); setActionMenu(null); }}><FolderOpen size={14} /> 批量导入工作簿</button>
         <button onClick={() => { setExplorerMode("fieldsets"); setActionMenu(null); }}><Layers3 size={14} /> 打开字段集库</button>
         <button onClick={() => { setExplorerMode("formulas"); setActionMenu(null); }}><Braces size={14} /> 打开公式参考</button>
       </section>}
@@ -788,7 +811,7 @@ export default function ExcelWorkbench() {
           {explorerMode === "workbook" ? (
             <>
               <div className="panel-heading"><span>工作簿</span><button className="inline-icon" data-menu-trigger aria-label="工作簿操作" aria-expanded={actionMenu === "workbook"} onClick={() => setActionMenu((current) => current === "workbook" ? null : "workbook")}><MoreHorizontal size={15} /></button></div>
-              <button className="import-button" disabled={isImporting} onClick={() => fileInputRef.current?.click()}><FolderOpen size={15} /> {isImporting ? "正在解析…" : "导入 Excel"}</button>
+              <button className="import-button" disabled={isImporting} onClick={() => fileInputRef.current?.click()}><FolderOpen size={15} /> {importProgress ? `正在导入 ${importProgress.current}/${importProgress.total}` : "导入 Excel（可多选）"}</button>
               <div className="tree-label"><ChevronDown size={14} /> <span className="truncate">{workbook.name}</span></div>
               {workbook.sheets.map((sheet) => (
                 <button key={sheet.id} className={`tree-item ${sheet.id === activeSheet.id ? "selected" : ""}`} onClick={() => selectSheet(sheet.id)}>
@@ -872,7 +895,7 @@ export default function ExcelWorkbench() {
             </table>
           </div>
           <footer className="sheet-tabs">
-            <button className="add-sheet" aria-label="导入 Excel" onClick={() => fileInputRef.current?.click()}><Plus size={16} /></button>
+            <button className="add-sheet" aria-label="导入一个或多个 Excel 工作簿" onClick={() => fileInputRef.current?.click()}><Plus size={16} /></button>
             {workbook.sheets.map((sheet) => <button key={sheet.id} className={`sheet-tab ${sheet.id === activeSheet.id ? "active" : ""}`} onClick={() => selectSheet(sheet.id)}>{sheet.name}</button>)}
             <span className="sheet-status">{selectedRangeSize > 1 ? `${selectedRangeAddress} · ${selectedRangeSize} 格` : `${activeSheet.rowCount} 行 · ${activeSheet.colCount} 列`}</span>
           </footer>
@@ -951,7 +974,7 @@ export default function ExcelWorkbench() {
           </>}
 
           {contextMenu.target.kind === "workspace" && <>
-            <button role="menuitem" onClick={() => { fileInputRef.current?.click(); setContextMenu(null); }}><FolderOpen size={14} /><span>导入 Excel</span></button>
+            <button role="menuitem" onClick={() => { fileInputRef.current?.click(); setContextMenu(null); }}><FolderOpen size={14} /><span>批量导入 Excel</span></button>
             <button role="menuitem" onClick={() => { openCreateField(); setContextMenu(null); }}><Plus size={14} /><span>新建字段</span></button>
             <div className="context-separator" />
             <button role="menuitem" onClick={() => { setIsFieldSetNameOpen(true); setContextMenu(null); }}><Layers3 size={14} /><span>新建字段集</span></button>

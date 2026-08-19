@@ -52,8 +52,10 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
 
   useImperativeHandle(forwardedRef, () => ({
     focus() {
-      if (editorRef.current) editorRef.current.focus();
-      else focusWhenReadyRef.current = true;
+      if (editorRef.current) {
+        editorRef.current.focus();
+        editorRef.current.trigger("field-name-enter", "editor.action.triggerSuggest", {});
+      } else focusWhenReadyRef.current = true;
     },
   }), []);
 
@@ -69,6 +71,11 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
       const [{ default: EditorWorker }, monaco] = await Promise.all([
         import("monaco-editor/editor/editor.worker.js?worker"),
         import("monaco-editor/editor/editor.api.js"),
+        import("monaco-editor/editor/contrib/suggest/browser/suggestController.js"),
+        import("monaco-editor/editor/contrib/snippet/browser/snippetController2.js"),
+        import("monaco-editor/editor/contrib/parameterHints/browser/parameterHints.js"),
+        import("monaco-editor/editor/contrib/hover/browser/hoverContribution.js"),
+        import("monaco-editor/editor/contrib/bracketMatching/browser/bracketMatching.js"),
       ]);
       if (cancelled || !containerRef.current) return;
       const workerScope = self as typeof self & { MonacoEnvironment?: { getWorker(): Worker } };
@@ -159,6 +166,8 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
                 insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
                 detail: item.signature,
                 documentation: `${item.description}\n\n返回：${item.returns}`,
+                sortText: `0_${item.name}`,
+                filterText: item.name,
                 range,
               });
             }
@@ -166,7 +175,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               ? current.fields.filter((field) => field.type === "list")
               : current.fieldType === "number" ? current.fields : [];
             for (const field of fieldCandidates) {
-              suggestions.push({ label: field.name, kind: monaco.languages.CompletionItemKind.Variable, insertText: field.name, detail: `${field.type.toUpperCase()} · ${field.preview}`, documentation: field.formula, range });
+              suggestions.push({ label: field.name, kind: monaco.languages.CompletionItemKind.Variable, insertText: field.name, detail: `${field.type.toUpperCase()} · ${field.preview}`, documentation: field.formula, sortText: `1_${field.name}`, filterText: field.name, range });
             }
           }
           return { suggestions };
@@ -228,7 +237,25 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
         wordWrap: "on",
         padding: { top: 10, bottom: 10 },
         quickSuggestions: { other: true, comments: false, strings: false },
+        quickSuggestionsDelay: 40,
         suggestOnTriggerCharacters: true,
+        acceptSuggestionOnEnter: "on",
+        acceptSuggestionOnCommitCharacter: true,
+        tabCompletion: "on",
+        snippetSuggestions: "top",
+        suggestSelection: "first",
+        suggest: {
+          showIcons: true,
+          showStatusBar: true,
+          preview: true,
+          previewMode: "subwordSmart",
+          showWords: false,
+          showFunctions: true,
+          showVariables: true,
+          showValues: true,
+          showSnippets: true,
+          selectionMode: "always",
+        },
         parameterHints: { enabled: true },
         fixedOverflowWidgets: true,
         overviewRulerLanes: 0,
@@ -274,6 +301,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
       if (focusWhenReadyRef.current) {
         focusWhenReadyRef.current = false;
         editor.focus();
+        editor.trigger("field-name-enter", "editor.action.triggerSuggest", {});
       }
     })();
 
@@ -317,7 +345,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
     }));
   }, [props.diagnostics]);
 
-  return <div className="monaco-formula-shell"><div ref={containerRef} className="monaco-formula-editor" /><div className="formula-editor-status"><span>Ctrl+Space 补全</span><span>Ctrl+S 保存</span></div></div>;
+  return <div className="monaco-formula-shell"><div ref={containerRef} className="monaco-formula-editor" /><div className="formula-editor-status"><span>Enter / Tab 接受补全</span><span>Ctrl+Space 主动提示</span><span>Ctrl+S 保存</span></div></div>;
 });
 
 export default FormulaEditor;

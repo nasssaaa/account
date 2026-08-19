@@ -387,8 +387,7 @@ export default function ExcelWorkbench() {
     setFieldSetName("");
     setIsFieldSetNameOpen(false);
     await persistFieldSet(fieldSet);
-    setDraft(emptyDraft);
-    setDialog({ mode: "create" });
+    setNotice({ kind: "success", text: `字段集 ${name} 已创建` });
   };
 
   const duplicateFieldSet = async () => {

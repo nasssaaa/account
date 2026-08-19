@@ -1,0 +1,21 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { diagnosticFromError, formulaHelpForName, syntaxDiagnostics } from "../app/formula-language";
+
+test("syntax diagnostics reports an unclosed function at the opening bracket", () => {
+  const formula = "sum(income";
+  const [diagnostic] = syntaxDiagnostics(formula);
+  assert.equal(diagnostic.message, "缺少右括号 )");
+  assert.equal(diagnostic.start, 3);
+  assert.equal(diagnostic.end, 4);
+});
+
+test("engine errors highlight the field that caused the problem", () => {
+  const formula = "sum(income) - missingCost";
+  const diagnostic = diagnosticFromError(formula, "未定义字段：missingCost");
+  assert.equal(formula.slice(diagnostic.start, diagnostic.end), "missingCost");
+});
+
+test("formula help is case insensitive", () => {
+  assert.equal(formulaHelpForName("AVERAGE")?.returns, "Number");
+});

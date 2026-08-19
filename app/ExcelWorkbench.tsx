@@ -7,7 +7,7 @@ import {
   TableProperties, Trash2, X,
 } from "lucide-react";
 import {
-  useEffect, useMemo, useRef, useState,
+  useDeferredValue, useEffect, useMemo, useRef, useState,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
@@ -21,11 +21,17 @@ import {
   removeFieldSet, removeSavedWorkbook, type SavedWorkbookRecord,
 } from "./fieldset-storage";
 import { columnToIndex, evaluateFieldSet, indexToColumn } from "./formula-engine";
+import FormulaEditor from "./FormulaEditor";
+import {
+  diagnosticFromError, FORMULA_CONDITIONS, FORMULA_FUNCTIONS, syntaxDiagnostics,
+  type FormulaEditorDiagnostic, type FormulaHelp,
+} from "./formula-language";
 import { sampleWorkbook, starterFieldSet } from "./sample-data";
 import { parseExcelFile } from "./workbook-parser";
 
 interface FieldDraft { name: string; type: FieldType; formula: string; }
 interface FieldDialogState { mode: "create" | "edit"; fieldId?: string; }
+interface DraftFormulaPreview { formula: string; result?: FieldResult; error?: string; diagnostics: FormulaEditorDiagnostic[]; }
 type ExplorerMode = "workbook" | "fieldsets" | "formulas";
 type ActionMenu = "app" | "workbook";
 interface ViewPreferences { clickEffects: boolean; compactGrid: boolean; fillBlankGrid: boolean; }
@@ -42,6 +48,13 @@ const defaultViewPreferences: ViewPreferences = { clickEffects: true, compactGri
 function makeId(prefix: string): string { return `${prefix}-${crypto.randomUUID()}`; }
 function formatNumber(value: number): string {
   return new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 6 }).format(value);
+}
+
+function cellPreview(workbookSheet: ParsedWorkbook["sheets"][number], address: string): string {
+  const match = address.match(/^([A-Z]+)(\d+)$/i);
+  if (!match) return "";
+  const value = workbookSheet.cells[Number(match[2]) - 1]?.[columnToIndex(match[1])]?.display;
+  return value === undefined || value === "" ? "空" : value;
 }
 
 function getCursorMode(target: EventTarget | null): CursorMode {
@@ -74,6 +87,7 @@ export default function ExcelWorkbench() {
   const [explorerMode, setExplorerMode] = useState<ExplorerMode>("workbook");
   const [dialog, setDialog] = useState<FieldDialogState | null>(null);
   const [draft, setDraft] = useState<FieldDraft>(emptyDraft);
+  const [formulaContextHelp, setFormulaContextHelp] = useState<FormulaHelp | null>(null);
   const [notice, setNotice] = useState<{ kind: "error" | "success"; text: string } | null>(null);
   const [isImporting, setIsImporting] = useState(false);
   const [isFieldSetNameOpen, setIsFieldSetNameOpen] = useState(false);
@@ -202,6 +216,53 @@ export default function ExcelWorkbench() {
     const result = results.get(previewedListFieldId);
     return result?.value?.kind === "list" ? new Set(result.value.addresses.map((address) => address.toUpperCase())) : new Set<string>();
   }, [previewedListFieldId, results]);
+  const deferredDraft = useDeferredValue(draft);
+  const formulaEditorFields = useMemo(() => activeFieldSet?.fields
+    .filter((field) => field.id !== dialog?.fieldId)
+    .map((field) => {
+      const result = results.get(field.id);
+      const preview = result?.error ? `错误：${result.error}`
+        : result?.value?.kind === "number" ? formatNumber(result.value.value)
+          : result?.value?.kind === "list" ? `${result.value.addresses.length} 个单元格`
+            : "尚未计算";
+      return { name: field.name, type: field.type, formula: field.formula, preview };
+    }) ?? [], [activeFieldSet, dialog?.fieldId, results]);
+  const formulaColumns = useMemo(
+    () => Array.from({ length: Math.max(1, boundSheet.colCount) }, (_, column) => indexToColumn(column)),
+    [boundSheet.colCount],
+  );
+  const draftFormulaPreview = useMemo<DraftFormulaPreview | null>(() => {
+    if (!dialog || !activeFieldSet) return null;
+    const formula = deferredDraft.formula;
+    const diagnostics = syntaxDiagnostics(formula);
+    if (diagnostics.length > 0) return { formula, diagnostics, error: diagnostics[0].message };
+    const requestedName = deferredDraft.name.trim();
+    const validName = /^[\p{L}_][\p{L}\p{N}_]*$/u.test(requestedName);
+    const previewField: FieldDefinition = {
+      id: dialog.fieldId ?? "__formula_preview_field__",
+      name: validName ? requestedName : "__formula_preview__",
+      type: deferredDraft.type,
+      formula,
+    };
+    const fields = dialog.mode === "edit"
+      ? activeFieldSet.fields.map((field) => field.id === dialog.fieldId ? previewField : field)
+      : [...activeFieldSet.fields, previewField];
+    const result = evaluateFieldSet(fields, boundSheet).get(previewField.id);
+    if (result?.error) {
+      return { formula, result, error: result.error, diagnostics: [diagnosticFromError(formula, result.error)] };
+    }
+    return { formula, result, diagnostics: [] };
+  }, [activeFieldSet, boundSheet, deferredDraft, dialog]);
+  const draftName = draft.name.trim();
+  const draftNameError = !/^[\p{L}_][\p{L}\p{N}_]*$/u.test(draftName)
+    ? "字段名只能包含文字、数字和下划线，且不能以数字开头"
+    : activeFieldSet?.fields.some((field) => field.name === draftName && field.id !== dialog?.fieldId)
+      ? `字段名 ${draftName} 已存在`
+      : null;
+  const canSubmitDraft = Boolean(
+    activeFieldSet && !draftNameError && draftFormulaPreview
+    && draftFormulaPreview.formula === draft.formula && !draftFormulaPreview.error,
+  );
   const selectedCellData = activeSheet.cells[selectedCell.row]?.[selectedCell.column];
   const selectedBounds = normalizeSelection(cellSelection);
   const selectedRangeAddress = selectionAddress(selectedBounds);
@@ -311,10 +372,12 @@ export default function ExcelWorkbench() {
       return;
     }
     setDraft(emptyDraft);
+    setFormulaContextHelp(null);
     setDialog({ mode: "create" });
   };
   const openEditField = (field: FieldDefinition) => {
     setDraft({ name: field.name, type: field.type, formula: field.formula });
+    setFormulaContextHelp(null);
     setDialog({ mode: "edit", fieldId: field.id });
   };
 
@@ -867,13 +930,56 @@ export default function ExcelWorkbench() {
       </div>}
 
       {dialog && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDialog(null); }}>
-        <section className="field-dialog" role="dialog" aria-modal="true" aria-labelledby="field-dialog-title">
-          <header><div><span className="eyebrow">{dialog.mode === "create" ? "新建字段" : "编辑并创建新版本"}</span><h2 id="field-dialog-title">字段定义</h2></div><button aria-label="关闭" onClick={() => setDialog(null)}><X size={18} /></button></header>
-          <div className="field-type-control"><span>字段类型</span><div className="segmented" role="group" aria-label="字段类型"><button className={draft.type === "list" ? "active" : ""} onClick={() => setDraft((current) => ({ ...current, type: "list" }))}>List</button><button className={draft.type === "number" ? "active" : ""} onClick={() => setDraft((current) => ({ ...current, type: "number" }))}>Number</button></div></div>
-          <label>字段名称<input value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} placeholder={draft.type === "list" ? "例如 income" : "例如 total"} /></label>
-          <label>计算公式<textarea value={draft.formula} onChange={(event) => setDraft((current) => ({ ...current, formula: event.target.value }))} placeholder={draft.type === "list" ? "start(C, value is number):end(C, value is number)" : "sum(income) - sum(cost)"} /></label>
-          <div className="syntax-help">{draft.type === "list" ? "支持 A1:A10、F2:end(C, condition)、start(C, condition):F20、filter(A:A, condition) 和 (A1,A3)" : "支持 + - * /、括号、sum、average、count、min、max 和字段引用"}</div>
-          <footer><button className="secondary" onClick={() => setDialog(null)}>取消</button><button className="primary" onClick={() => void submitField()}><Save size={14} /> 保存为新版本</button></footer>
+        <section className="field-dialog formula-dialog" role="dialog" aria-modal="true" aria-labelledby="field-dialog-title">
+          <header><div><span className="eyebrow">{dialog.mode === "create" ? "新建字段" : "编辑并创建新版本"}</span><h2 id="field-dialog-title">公式编辑器</h2></div><button aria-label="关闭" onClick={() => setDialog(null)}><X size={18} /></button></header>
+
+          <div className="formula-dialog-meta">
+            <div className="field-type-control"><span>字段类型</span><div className="segmented" role="group" aria-label="字段类型"><button className={draft.type === "list" ? "active" : ""} onClick={() => { setFormulaContextHelp(null); setDraft((current) => ({ ...current, type: "list" })); }}>List</button><button className={draft.type === "number" ? "active" : ""} onClick={() => { setFormulaContextHelp(null); setDraft((current) => ({ ...current, type: "number" })); }}>Number</button></div></div>
+            <label>字段名称<input value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} placeholder={draft.type === "list" ? "例如 income" : "例如 total"} />{draftNameError && <small className="field-name-error"><AlertCircle size={12} /> {draftNameError}</small>}</label>
+          </div>
+
+          <div className="formula-workspace">
+            <div className="formula-editor-column">
+              <div className="formula-editor-heading"><span>计算公式</span><small>{boundSheet.name}</small></div>
+              <FormulaEditor
+                value={draft.formula}
+                fieldType={draft.type}
+                fields={formulaEditorFields}
+                columns={formulaColumns}
+                diagnostics={draftFormulaPreview?.diagnostics ?? []}
+                onChange={(formula) => setDraft((current) => ({ ...current, formula }))}
+                onSave={() => { if (canSubmitDraft) void submitField(); }}
+                onContextHelpChange={setFormulaContextHelp}
+              />
+            </div>
+            <aside className="formula-help-panel" aria-label="公式帮助">
+              <div className="formula-help-title"><Braces size={14} /> 公式帮助</div>
+              {formulaContextHelp ? <>
+                <code>{formulaContextHelp.signature}</code>
+                <strong>{formulaContextHelp.description}</strong>
+                <p>{formulaContextHelp.detail}</p>
+                <span>返回 <em>{formulaContextHelp.returns}</em></span>
+              </> : <>
+                <strong>{draft.type === "list" ? "创建单元格列表" : "计算数值结果"}</strong>
+                <p>{draft.type === "list" ? "输入函数、列名或单元格地址时会自动提示。start 和 end 返回单元格，可与固定地址组成范围。" : "输入函数或字段名时会自动补全。List 字段需要先用聚合函数转换为 Number。"}</p>
+                <div className="formula-help-functions">{FORMULA_FUNCTIONS.filter((item) => item.availableFor.includes(draft.type)).map((item) => <button key={item.name} onClick={() => setFormulaContextHelp(item)}><code>{item.name}()</code><span>{item.description}</span></button>)}</div>
+                {draft.type === "list" && <div className="condition-hints"><small>可用条件</small>{FORMULA_CONDITIONS.slice(0, 4).map((condition) => <code key={condition.label}>{condition.label}</code>)}</div>}
+              </>}
+            </aside>
+          </div>
+
+          <section className={`formula-live-preview ${draftFormulaPreview?.error ? "has-error" : ""}`} aria-live="polite">
+            <div className="preview-heading"><span><FunctionSquare size={14} /> 实时预览</span><small>{deferredDraft.formula !== draft.formula ? "计算中…" : `基于 ${boundSheet.name}`}</small></div>
+            {draftFormulaPreview?.error ? <div className="preview-error"><AlertCircle size={15} /><span>{draftFormulaPreview.error}</span></div>
+              : draftFormulaPreview?.result?.value?.kind === "number" ? <div className="preview-number"><span className="type-pill number">NUMBER</span><strong>{formatNumber(draftFormulaPreview.result.value.value)}</strong></div>
+                : draftFormulaPreview?.result?.value?.kind === "list" ? <div className="preview-list">
+                  <div><span className="type-pill list">LIST</span><strong>{draftFormulaPreview.result.value.addresses.length} 个单元格</strong><small>{draftFormulaPreview.result.value.addresses.length ? `${draftFormulaPreview.result.value.addresses[0]}:${draftFormulaPreview.result.value.addresses.at(-1)}` : "空列表"}</small></div>
+                  {draftFormulaPreview.result.value.addresses.length > 0 && <div className="preview-cell-list">{draftFormulaPreview.result.value.addresses.slice(0, 6).map((address) => <span key={address}><code>{address}</code><em>{cellPreview(boundSheet, address)}</em></span>)}</div>}
+                </div>
+                  : <div className="preview-empty">输入公式后将在这里显示结果</div>}
+          </section>
+
+          <footer><span className="dialog-save-note">保存后会为字段集创建一个新版本</span><button className="secondary" onClick={() => setDialog(null)}>取消</button><button className="primary" disabled={!canSubmitDraft} onClick={() => void submitField()}><Save size={14} /> 保存为新版本</button></footer>
         </section>
       </div>}
 

@@ -1,0 +1,89 @@
+import type { FieldType } from "./domain";
+
+export interface FormulaHelp {
+  name: string;
+  signature: string;
+  description: string;
+  detail: string;
+  returns: string;
+}
+
+export interface FormulaEditorDiagnostic {
+  message: string;
+  start: number;
+  end: number;
+  severity: "error" | "warning";
+}
+
+export interface FormulaFunction extends FormulaHelp {
+  snippet: string;
+  availableFor: FieldType[];
+}
+
+export const FORMULA_FUNCTIONS: FormulaFunction[] = [
+  { name: "start", signature: "start(column, condition)", description: "查找列中第一个符合条件的单元格", detail: "返回单元格地址，可作为列表范围的任意一端。", returns: "Cell", snippet: "start(${1:C}, ${2:value is number})", availableFor: ["list"] },
+  { name: "end", signature: "end(column, condition)", description: "查找列中最后一个符合条件的单元格", detail: "返回单元格地址，可与 F2 等固定单元格组成范围。", returns: "Cell", snippet: "end(${1:C}, ${2:value is number})", availableFor: ["list"] },
+  { name: "filter", signature: "filter(column:column, condition)", description: "筛选列中所有符合条件的单元格", detail: "例如 filter(C:C, value > 0)。", returns: "List", snippet: "filter(${1:C}:${1:C}, ${2:value is number})", availableFor: ["list"] },
+  { name: "sum", signature: "sum(list)", description: "求列表中所有数值的总和", detail: "参数必须是 List 字段。", returns: "Number", snippet: "sum(${1:list})", availableFor: ["number"] },
+  { name: "average", signature: "average(list)", description: "计算列表中数值的平均值", detail: "空列表或没有数值时会报错。", returns: "Number", snippet: "average(${1:list})", availableFor: ["number"] },
+  { name: "count", signature: "count(list)", description: "统计列表中的非空单元格数量", detail: "文本和数值都会计入。", returns: "Number", snippet: "count(${1:list})", availableFor: ["number"] },
+  { name: "min", signature: "min(list)", description: "返回列表中的最小数值", detail: "列表中至少需要一个数值。", returns: "Number", snippet: "min(${1:list})", availableFor: ["number"] },
+  { name: "max", signature: "max(list)", description: "返回列表中的最大数值", detail: "列表中至少需要一个数值。", returns: "Number", snippet: "max(${1:list})", availableFor: ["number"] },
+];
+
+export const FORMULA_CONDITIONS = [
+  { label: "value is number", description: "单元格是有限数值" },
+  { label: "value is text", description: "单元格是非空文本" },
+  { label: "value != null", description: "单元格非空" },
+  { label: "value == null", description: "单元格为空" },
+  { label: "value > 0", description: "单元格数值大于 0" },
+  { label: "value >= 0", description: "单元格数值大于等于 0" },
+];
+
+export function syntaxDiagnostics(formula: string): FormulaEditorDiagnostic[] {
+  if (!formula.trim()) return [{ message: "请输入字段公式", start: 0, end: Math.max(1, formula.length), severity: "error" }];
+  const stack: number[] = [];
+  let quote: "'" | '"' | null = null;
+  for (let index = 0; index < formula.length; index += 1) {
+    const character = formula[index];
+    if (quote) {
+      if (character === quote && formula[index - 1] !== "\\") quote = null;
+      continue;
+    }
+    if (character === "'" || character === '"') quote = character;
+    else if (character === "(") stack.push(index);
+    else if (character === ")") {
+      if (stack.length === 0) return [{ message: "多余的右括号 )", start: index, end: index + 1, severity: "error" }];
+      stack.pop();
+    }
+  }
+  if (quote) return [{ message: "字符串缺少结束引号", start: Math.max(0, formula.lastIndexOf(quote)), end: formula.length, severity: "error" }];
+  if (stack.length > 0) {
+    const start = stack.at(-1) ?? 0;
+    return [{ message: "缺少右括号 )", start, end: start + 1, severity: "error" }];
+  }
+  return [];
+}
+
+export function diagnosticFromError(formula: string, message: string): FormulaEditorDiagnostic {
+  const position = message.match(/位置\s*(\d+)/);
+  if (position) {
+    const start = Math.max(0, Number(position[1]) - 1);
+    return { message, start, end: Math.min(formula.length, start + 1), severity: "error" };
+  }
+  const symbol = message.match(/(?:未定义字段|未知函数|字段名重复|无效列名)：\s*([\p{L}\p{N}_]+)/u)?.[1];
+  if (symbol) {
+    const start = formula.toLowerCase().indexOf(symbol.toLowerCase());
+    if (start >= 0) return { message, start, end: start + symbol.length, severity: "error" };
+  }
+  const unrecognized = message.match(/无法识别：(.+)$/)?.[1];
+  if (unrecognized) {
+    const start = formula.lastIndexOf(unrecognized);
+    if (start >= 0) return { message, start, end: formula.length, severity: "error" };
+  }
+  return { message, start: 0, end: Math.max(1, formula.length), severity: "error" };
+}
+
+export function formulaHelpForName(name: string): FormulaHelp | null {
+  return FORMULA_FUNCTIONS.find((item) => item.name === name.toLowerCase()) ?? null;
+}

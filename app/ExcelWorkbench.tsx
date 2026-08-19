@@ -19,6 +19,9 @@ import { parseExcelFile } from "./workbook-parser";
 
 interface FieldDraft { name: string; type: FieldType; formula: string; }
 interface FieldDialogState { mode: "create" | "edit"; fieldId?: string; }
+type ExplorerMode = "workbook" | "fieldsets" | "formulas";
+type ActionMenu = "app" | "workbook";
+interface ViewPreferences { clickEffects: boolean; compactGrid: boolean; fillBlankGrid: boolean; }
 type CursorMode = "default" | "action" | "cell" | "text";
 type ContextTarget =
   | { kind: "workspace" }
@@ -27,6 +30,7 @@ type ContextTarget =
 interface ContextMenuState { x: number; y: number; target: ContextTarget; }
 interface ClickPulse { id: number; x: number; y: number; button: "left" | "right"; }
 const emptyDraft: FieldDraft = { name: "", type: "list", formula: "" };
+const defaultViewPreferences: ViewPreferences = { clickEffects: true, compactGrid: false, fillBlankGrid: true };
 
 function makeId(prefix: string): string { return `${prefix}-${crypto.randomUUID()}`; }
 function formatNumber(value: number): string {
@@ -58,7 +62,7 @@ export default function ExcelWorkbench() {
   const [fieldSets, setFieldSets] = useState<FieldSet[]>([starterFieldSet]);
   const [activeFieldSetId, setActiveFieldSetId] = useState(starterFieldSet.id);
   const [selectedCell, setSelectedCell] = useState({ row: 0, column: 0 });
-  const [explorerMode, setExplorerMode] = useState<"workbook" | "fieldsets">("workbook");
+  const [explorerMode, setExplorerMode] = useState<ExplorerMode>("workbook");
   const [dialog, setDialog] = useState<FieldDialogState | null>(null);
   const [draft, setDraft] = useState<FieldDraft>(emptyDraft);
   const [notice, setNotice] = useState<{ kind: "error" | "success"; text: string } | null>(null);
@@ -69,6 +73,10 @@ export default function ExcelWorkbench() {
   const [pressedButton, setPressedButton] = useState<"left" | "right" | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [clickPulse, setClickPulse] = useState<ClickPulse | null>(null);
+  const [actionMenu, setActionMenu] = useState<ActionMenu | null>(null);
+  const [isVariablePanelOpen, setIsVariablePanelOpen] = useState(true);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [viewPreferences, setViewPreferences] = useState<ViewPreferences>(defaultViewPreferences);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fieldSetInputRef = useRef<HTMLInputElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
@@ -89,6 +97,15 @@ export default function ExcelWorkbench() {
   }, []);
 
   useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("excel-parser-view-preferences");
+      if (saved) setViewPreferences({ ...defaultViewPreferences, ...JSON.parse(saved) as Partial<ViewPreferences> });
+    } catch {
+      // Damaged local preferences should never block the workbook.
+    }
+  }, []);
+
+  useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(null), 4200);
     return () => window.clearTimeout(timer);
@@ -97,7 +114,13 @@ export default function ExcelWorkbench() {
   useEffect(() => {
     const releasePointer = () => setPressedButton(null);
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setContextMenu(null);
+      if (event.key === "Escape") {
+        setContextMenu(null);
+        setActionMenu(null);
+        setIsSettingsOpen(false);
+        setDialog(null);
+        setIsFieldSetNameOpen(false);
+      }
     };
     window.addEventListener("pointerup", releasePointer);
     window.addEventListener("blur", releasePointer);
@@ -264,17 +287,21 @@ export default function ExcelWorkbench() {
     const button = event.button === 0 ? "left" : event.button === 2 ? "right" : null;
     if (!button) return;
     setPressedButton(button);
-    const id = Date.now();
-    setClickPulse({ id, x: event.clientX, y: event.clientY, button });
-    window.setTimeout(() => {
-      setClickPulse((current) => current?.id === id ? null : current);
-    }, 460);
+    if (viewPreferences.clickEffects) {
+      const id = Date.now();
+      setClickPulse({ id, x: event.clientX, y: event.clientY, button });
+      window.setTimeout(() => {
+        setClickPulse((current) => current?.id === id ? null : current);
+      }, 460);
+    }
     const target = event.target instanceof Element ? event.target : null;
     if (button === "left" && !target?.closest(".custom-context-menu")) setContextMenu(null);
+    if (button === "left" && !target?.closest(".action-popover, [data-menu-trigger]")) setActionMenu(null);
   };
 
   const handleContextMenu = (event: ReactMouseEvent<HTMLElement>) => {
     event.preventDefault();
+    setActionMenu(null);
     const target = event.target instanceof Element ? event.target : null;
     const cellElement = target?.closest<HTMLElement>("td[data-cell-row][data-cell-column]");
     const fieldElement = target?.closest<HTMLElement>("[data-field-id]");
@@ -340,8 +367,16 @@ export default function ExcelWorkbench() {
     setContextMenu(null);
   };
 
-  const displayColumnCount = Math.min(Math.max(activeSheet.colCount, 5), 30);
-  const displayRowCount = Math.min(Math.max(activeSheet.rowCount, 28), 300);
+  const updateViewPreference = <Key extends keyof ViewPreferences,>(key: Key, value: ViewPreferences[Key]) => {
+    setViewPreferences((current) => {
+      const next = { ...current, [key]: value };
+      try { window.localStorage.setItem("excel-parser-view-preferences", JSON.stringify(next)); } catch { /* local storage is optional */ }
+      return next;
+    });
+  };
+
+  const displayColumnCount = Math.min(Math.max(activeSheet.colCount, viewPreferences.fillBlankGrid ? 5 : 1), 30);
+  const displayRowCount = Math.min(Math.max(activeSheet.rowCount, viewPreferences.fillBlankGrid ? 28 : 1), 300);
   const successCount = activeFieldSet?.fields.filter((field) => !results.get(field.id)?.error).length ?? 0;
   const contextFieldId = contextMenu?.target.kind === "field" ? contextMenu.target.fieldId : undefined;
   const contextField = contextFieldId
@@ -357,7 +392,7 @@ export default function ExcelWorkbench() {
 
   return (
     <main
-      className="workbench-shell custom-pointer-enabled"
+      className={`workbench-shell custom-pointer-enabled ${viewPreferences.compactGrid ? "compact-grid" : ""}`}
       onPointerMove={handlePointerMove}
       onPointerEnter={(event) => {
         if (cursorRef.current) cursorRef.current.dataset.visible = "true";
@@ -386,24 +421,41 @@ export default function ExcelWorkbench() {
         <div className="command-center"><Search size={14} /><span>{workbook.name}</span></div>
         <div className="title-actions">
           <span className="saved-state"><Check size={13} /> 本地处理</span>
-          <button aria-label="切换右侧面板"><PanelRight size={16} /></button>
-          <button aria-label="更多"><MoreHorizontal size={17} /></button>
+          <button className={isVariablePanelOpen ? "active" : ""} aria-label={isVariablePanelOpen ? "收起右侧字段面板" : "展开右侧字段面板"} aria-pressed={isVariablePanelOpen} onClick={() => setIsVariablePanelOpen((current) => !current)}><PanelRight size={16} /></button>
+          <button data-menu-trigger aria-label="更多操作" aria-expanded={actionMenu === "app"} onClick={() => setActionMenu((current) => current === "app" ? null : "app")}><MoreHorizontal size={17} /></button>
         </div>
       </header>
 
-      <section className="workspace">
+      {actionMenu === "app" && <section className="action-popover app-action-popover" aria-label="应用操作菜单">
+        <span className="popover-label">应用操作</span>
+        <button onClick={() => { fileInputRef.current?.click(); setActionMenu(null); }}><FolderOpen size={14} /> 导入 Excel</button>
+        <button onClick={() => { openCreateField(); setActionMenu(null); }}><Plus size={14} /> 新建字段</button>
+        <button onClick={() => { setIsFieldSetNameOpen(true); setActionMenu(null); }}><Layers3 size={14} /> 新建字段集</button>
+        <div className="context-separator" />
+        <button onClick={() => { setIsVariablePanelOpen((current) => !current); setActionMenu(null); }}><PanelRight size={14} /> {isVariablePanelOpen ? "收起字段面板" : "展开字段面板"}</button>
+        <button onClick={() => { setIsSettingsOpen(true); setActionMenu(null); }}><Settings size={14} /> 工作台设置</button>
+      </section>}
+
+      {actionMenu === "workbook" && <section className="action-popover workbook-action-popover" aria-label="工作簿操作菜单">
+        <span className="popover-label">工作簿操作</span>
+        <button onClick={() => { fileInputRef.current?.click(); setActionMenu(null); }}><FolderOpen size={14} /> 导入新工作簿</button>
+        <button onClick={() => { setExplorerMode("fieldsets"); setActionMenu(null); }}><Layers3 size={14} /> 打开字段集库</button>
+        <button onClick={() => { setExplorerMode("formulas"); setActionMenu(null); }}><Braces size={14} /> 打开公式参考</button>
+      </section>}
+
+      <section className={`workspace ${isVariablePanelOpen ? "" : "variable-collapsed"}`}>
         <aside className="activitybar">
           <button className={`activity ${explorerMode === "workbook" ? "active" : ""}`} aria-label="工作簿" onClick={() => setExplorerMode("workbook")}><FileSpreadsheet size={21} /></button>
           <button className={`activity ${explorerMode === "fieldsets" ? "active" : ""}`} aria-label="字段集" onClick={() => setExplorerMode("fieldsets")}><Layers3 size={21} /></button>
-          <button className="activity" aria-label="公式"><Braces size={21} /></button>
+          <button className={`activity ${explorerMode === "formulas" ? "active" : ""}`} aria-label="公式参考" onClick={() => setExplorerMode("formulas")}><Braces size={21} /></button>
           <span className="activity-spacer" />
-          <button className="activity" aria-label="设置"><Settings size={20} /></button>
+          <button className={`activity ${isSettingsOpen ? "active" : ""}`} aria-label="工作台设置" aria-pressed={isSettingsOpen} onClick={() => setIsSettingsOpen(true)}><Settings size={20} /></button>
         </aside>
 
         <aside className="explorer">
           {explorerMode === "workbook" ? (
             <>
-              <div className="panel-heading"><span>工作簿</span><MoreHorizontal size={15} /></div>
+              <div className="panel-heading"><span>工作簿</span><button className="inline-icon" data-menu-trigger aria-label="工作簿操作" aria-expanded={actionMenu === "workbook"} onClick={() => setActionMenu((current) => current === "workbook" ? null : "workbook")}><MoreHorizontal size={15} /></button></div>
               <button className="import-button" disabled={isImporting} onClick={() => fileInputRef.current?.click()}><FolderOpen size={15} /> {isImporting ? "正在解析…" : "导入 Excel"}</button>
               <div className="tree-label"><ChevronDown size={14} /> <span className="truncate">{workbook.name}</span></div>
               {workbook.sheets.map((sheet) => (
@@ -416,7 +468,7 @@ export default function ExcelWorkbench() {
                 <button className="fieldset-chip" onClick={() => setExplorerMode("fieldsets")}><Layers3 size={14} /> {activeFieldSet?.name}<span>v{activeFieldSet?.version}</span></button>
               </div>
             </>
-          ) : (
+          ) : explorerMode === "fieldsets" ? (
             <>
               <div className="panel-heading"><span>字段集库</span><button className="inline-icon" aria-label="新建字段集" onClick={() => setIsFieldSetNameOpen(true)}><Plus size={15} /></button></div>
               <div className="fieldset-tools"><button onClick={() => setIsFieldSetNameOpen(true)}><CirclePlus size={14} /> 新建</button><button onClick={() => fieldSetInputRef.current?.click()}><FileJson size={14} /> 导入</button></div>
@@ -428,6 +480,17 @@ export default function ExcelWorkbench() {
                 ))}
               </div>
               {activeFieldSet && <div className="library-actions"><button onClick={duplicateFieldSet}><Copy size={14} /> 复制</button><button onClick={() => downloadFieldSet(activeFieldSet)}><Save size={14} /> 导出</button><button className="danger" onClick={deleteCurrentFieldSet}><Trash2 size={14} /> 删除</button></div>}
+            </>
+          ) : (
+            <>
+              <div className="panel-heading"><span>公式参考</span><FunctionSquare size={15} /></div>
+              <div className="formula-reference">
+                <section><span className="type-pill list">LIST</span><strong>动态列表</strong><code>start(C, value is number):end(C, value is number)</code><small>定位一列中符合条件的起止单元格</small></section>
+                <section><span className="type-pill list">LIST</span><strong>固定区域</strong><code>A1:A10</code><small>也支持离散列表 (A1,A3,C5)</small></section>
+                <section><span className="type-pill number">NUMBER</span><strong>列表聚合</strong><code>sum(income) - sum(cost)</code><small>支持 sum、average、count、min、max</small></section>
+                <section><span className="type-pill number">NUMBER</span><strong>字段运算</strong><code>revenue * rate + adjustment</code><small>Number 字段之间支持 + - * / 和括号</small></section>
+              </div>
+              <div className="explorer-foot formula-foot"><button className="import-button" onClick={openCreateField}><Plus size={14} /> 新建公式字段</button></div>
             </>
           )}
         </aside>
@@ -528,6 +591,28 @@ export default function ExcelWorkbench() {
         </div>
         <footer><span>ESC 关闭</span><span className="mouse-hint"><i /> 自定义右键</span></footer>
       </section>}
+
+      {isSettingsOpen && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsSettingsOpen(false); }}>
+        <section className="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-dialog-title">
+          <header><div><span className="eyebrow">本机偏好</span><h2 id="settings-dialog-title">工作台设置</h2></div><button aria-label="关闭设置" onClick={() => setIsSettingsOpen(false)}><X size={18} /></button></header>
+          <div className="settings-list">
+            <button role="switch" aria-checked={viewPreferences.clickEffects} onClick={() => updateViewPreference("clickEffects", !viewPreferences.clickEffects)}>
+              <span><strong>左右键点击反馈</strong><small>显示蓝色左键与橙色右键波纹</small></span><i className={viewPreferences.clickEffects ? "on" : ""}><em /></i>
+            </button>
+            <button role="switch" aria-checked={viewPreferences.compactGrid} onClick={() => updateViewPreference("compactGrid", !viewPreferences.compactGrid)}>
+              <span><strong>紧凑单元格</strong><small>缩小表格行高，显示更多数据</small></span><i className={viewPreferences.compactGrid ? "on" : ""}><em /></i>
+            </button>
+            <button role="switch" aria-checked={viewPreferences.fillBlankGrid} onClick={() => updateViewPreference("fillBlankGrid", !viewPreferences.fillBlankGrid)}>
+              <span><strong>补齐空白网格</strong><small>数据较少时仍显示完整 Excel 工作区</small></span><i className={viewPreferences.fillBlankGrid ? "on" : ""}><em /></i>
+            </button>
+          </div>
+          <div className="settings-note"><Check size={14} /> 设置只保存在这台电脑，不需要账号。</div>
+          <footer><button className="secondary" onClick={() => {
+            setViewPreferences(defaultViewPreferences);
+            try { window.localStorage.setItem("excel-parser-view-preferences", JSON.stringify(defaultViewPreferences)); } catch { /* local storage is optional */ }
+          }}>恢复默认</button><button className="primary" onClick={() => setIsSettingsOpen(false)}>完成</button></footer>
+        </section>
+      </div>}
 
       {dialog && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDialog(null); }}>
         <section className="field-dialog" role="dialog" aria-modal="true" aria-labelledby="field-dialog-title">

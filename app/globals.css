@@ -110,7 +110,7 @@ button { color: inherit; font: inherit; }
 .library-actions { margin-top: auto; padding: 10px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; border-top: 1px solid var(--line); }
 .library-actions .danger { color: #d88a8a; }
 
-.sheet-stage { display: grid; grid-template-rows: 36px minmax(0, 1fr) 12px 32px; min-width: 0; min-height: 0; background: #1e1e1e; }
+.sheet-stage { display: grid; grid-template-rows: 36px minmax(0, 1fr) 12px 42px; min-width: 0; min-height: 0; background: #1e1e1e; }
 .sheet-toolbar { display: grid; grid-template-columns: 75px 1fr; border-bottom: 1px solid var(--line); background: #202020; }
 .cell-reference { display: flex; align-items: center; padding-left: 13px; border-right: 1px solid var(--line); color: #ddd; font-family: var(--font-geist-mono); }
 .formula-bar { display: flex; align-items: center; gap: 10px; padding: 0 10px; color: #aaa; }
@@ -119,7 +119,7 @@ button { color: inherit; font: inherit; }
 .formula-bar small { margin-left: auto; flex: none; color: #5faee0; font-size: 9px; }
 .grid-wrap { overflow: auto; overscroll-behavior: contain; background: #1e1e1e; }
 .grid-wrap::-webkit-scrollbar:horizontal { height: 0; }
-.grid-horizontal-scroll { height: 12px; overflow-x: scroll; overflow-y: hidden; border-top: 1px solid #292929; background: #181818; outline: 0; scrollbar-color: rgba(145,145,145,.72) #1b1b1b; }
+.grid-horizontal-scroll { height: 12px; overflow-x: auto; overflow-y: hidden; border-top: 1px solid #292929; background: #181818; outline: 0; scrollbar-color: rgba(145,145,145,.72) #1b1b1b; }
 .grid-horizontal-scroll > div { height: 1px; }
 .grid-horizontal-scroll::-webkit-scrollbar { height: 11px; }
 .grid-horizontal-scroll::-webkit-scrollbar-track { border-radius: 0; background: #1b1b1b; }
@@ -148,12 +148,17 @@ button { color: inherit; font: inherit; }
 .excel-grid td.range-right { border-right: 2px solid #1689d8; }
 .live-grid td { cursor: cell; }
 .live-grid td.error-cell { color: #f48771; }
-.sheet-tabs { display: flex; align-items: stretch; border-top: 1px solid #111; background: #181818; }
+.sheet-tabs { min-width: 0; display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: stretch; overflow: hidden; border-top: 1px solid #111; background: #181818; }
 .add-sheet { width: 36px; border: 0; border-right: 1px solid #292929; background: transparent; display: grid; place-items: center; color: #999; }
-.sheet-tab { position: relative; min-width: 94px; padding: 0 14px; border: 0; border-right: 1px solid #292929; background: transparent; color: #888; }
+.sheet-tab-scroll { min-width: 0; display: flex; align-items: stretch; overflow-x: auto; overflow-y: hidden; scrollbar-color: rgba(145,145,145,.68) #1b1b1b; }
+.sheet-tab-scroll::-webkit-scrollbar { height: 9px; }
+.sheet-tab-scroll::-webkit-scrollbar-track { background: #1b1b1b; }
+.sheet-tab-scroll::-webkit-scrollbar-thumb { min-width: 40px; border: 2px solid #1b1b1b; border-radius: 6px; background: rgba(145,145,145,.68); background-clip: padding-box; }
+.sheet-tab-scroll::-webkit-scrollbar-thumb:hover { background: rgba(180,180,180,.86); background-clip: padding-box; }
+.sheet-tab { position: relative; flex: 0 0 auto; width: 150px; height: 32px; padding: 0 14px; overflow: hidden; border: 0; border-right: 1px solid #292929; background: transparent; color: #888; text-overflow: ellipsis; white-space: nowrap; }
 .sheet-tab.active { color: #eee; background: #242424; }
 .sheet-tab.active::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; background: var(--blue); }
-.sheet-status { margin-left: auto; align-self: center; padding-right: 13px; color: #666; font-size: 10px; }
+.sheet-status { min-width: 92px; padding: 0 13px; display: flex; align-items: center; color: #666; border-left: 1px solid #292929; font-size: 10px; white-space: nowrap; }
 
 .variable-panel { position: relative; background: var(--panel-2); border-left: 1px solid var(--line); padding: 15px 13px; overflow: auto; }
 .variable-head { display: flex; align-items: center; justify-content: space-between; }

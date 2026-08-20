@@ -122,6 +122,7 @@ export default function ExcelWorkbench() {
   const cursorRef = useRef<HTMLDivElement>(null);
   const gridWrapRef = useRef<HTMLDivElement>(null);
   const gridHorizontalScrollRef = useRef<HTMLDivElement>(null);
+  const sheetTabsRef = useRef<HTMLDivElement>(null);
   const fieldNameInputRef = useRef<HTMLInputElement>(null);
   const formulaEditorRef = useRef<FormulaEditorHandle>(null);
   const cursorModeRef = useRef<CursorMode>("default");
@@ -262,6 +263,21 @@ export default function ExcelWorkbench() {
     grid.addEventListener("wheel", handleHorizontalWheel, { passive: false });
     return () => grid.removeEventListener("wheel", handleHorizontalWheel);
   }, []);
+
+  useEffect(() => {
+    const tabs = sheetTabsRef.current;
+    if (!tabs) return;
+    const frame = window.requestAnimationFrame(() => {
+      const activeTab = Array.from(tabs.querySelectorAll<HTMLElement>("[data-sheet-id]"))
+        .find((tab) => tab.dataset.sheetId === activeSheetId);
+      if (!activeTab) return;
+      const left = activeTab.offsetLeft;
+      const right = left + activeTab.offsetWidth;
+      if (left < tabs.scrollLeft) tabs.scrollLeft = left;
+      else if (right > tabs.scrollLeft + tabs.clientWidth) tabs.scrollLeft = right - tabs.clientWidth;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeSheetId]);
 
   const activeSheet = workbook.sheets.find((sheet) => sheet.id === activeSheetId) ?? workbook.sheets[0];
   const boundSheet = workbook.sheets.find((sheet) => sheet.id === boundSheetId) ?? workbook.sheets[0];
@@ -947,7 +963,9 @@ export default function ExcelWorkbench() {
           </div>
           <footer className="sheet-tabs">
             <button className="add-sheet" aria-label="导入一个或多个 Excel 工作簿" onClick={() => fileInputRef.current?.click()}><Plus size={16} /></button>
-            {workbook.sheets.map((sheet) => <button key={sheet.id} className={`sheet-tab ${sheet.id === activeSheet.id ? "active" : ""}`} onClick={() => selectSheet(sheet.id)}>{sheet.name}</button>)}
+            <div ref={sheetTabsRef} className="sheet-tab-scroll" aria-label="工作表标签">
+              {workbook.sheets.map((sheet) => <button key={sheet.id} data-sheet-id={sheet.id} title={sheet.name} className={`sheet-tab ${sheet.id === activeSheet.id ? "active" : ""}`} onClick={() => selectSheet(sheet.id)}>{sheet.name}</button>)}
+            </div>
             <span className="sheet-status">{selectedRangeSize > 1 ? `${selectedRangeAddress} · ${selectedRangeSize} 格` : `${activeSheet.rowCount} 行 · ${activeSheet.colCount} 列`}</span>
           </footer>
         </section>

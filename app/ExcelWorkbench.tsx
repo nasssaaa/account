@@ -258,6 +258,10 @@ export default function ExcelWorkbench() {
       }
       if (boundSheetStillExists) {
         setBoundSheetId((current) => current === sheetId ? current : sheetId);
+        setActiveSheetId((current) => current === sheetId ? current : sheetId);
+        setPreviewedListFieldId(null);
+        setSelectedCell({ row: 0, column: 0 });
+        setCellSelection({ anchor: { row: 0, column: 0 }, focus: { row: 0, column: 0 } });
       }
     }, 0);
     return () => window.clearTimeout(timer);
@@ -324,10 +328,21 @@ export default function ExcelWorkbench() {
   const selectedRangeSize = selectionSize(selectedBounds);
 
   const selectSheet = (sheetId: string) => {
+    if (!workbook.sheets.some((sheet) => sheet.id === sheetId)) return;
     setPreviewedListFieldId(null);
     setActiveSheetId(sheetId);
+    setBoundSheetId(sheetId);
     setSelectedCell({ row: 0, column: 0 });
     setCellSelection({ anchor: { row: 0, column: 0 }, focus: { row: 0, column: 0 } });
+    if (!activeFieldSetAppliedToWorkbook || !activeFieldSet) return;
+    const binding: WorkbookFieldSetBinding = {
+      workbookId: workbook.id,
+      fieldSetId: activeFieldSet.id,
+      sheetId,
+      updatedAt: Date.now(),
+    };
+    setWorkbookBindings((current) => [binding, ...current.filter((item) => item.workbookId !== workbook.id)]);
+    void persistWorkbookFieldSetBinding(binding).catch(() => setNotice({ kind: "error", text: "目标工作表保存失败" }));
   };
 
   const beginCellSelection = (event: ReactPointerEvent<HTMLTableCellElement>, row: number, column: number) => {
@@ -443,20 +458,6 @@ export default function ExcelWorkbench() {
     } catch {
       setNotice({ kind: "error", text: "字段集与工作簿的绑定保存失败" });
     }
-  };
-
-  const selectBoundSheet = (sheetId: string) => {
-    setPreviewedListFieldId(null);
-    setBoundSheetId(sheetId);
-    if (!activeFieldSetAppliedToWorkbook || !activeFieldSet) return;
-    const binding: WorkbookFieldSetBinding = {
-      workbookId: workbook.id,
-      fieldSetId: activeFieldSet.id,
-      sheetId,
-      updatedAt: Date.now(),
-    };
-    setWorkbookBindings((current) => [binding, ...current.filter((item) => item.workbookId !== workbook.id)]);
-    void persistWorkbookFieldSetBinding(binding).catch(() => setNotice({ kind: "error", text: "目标工作表保存失败" }));
   };
 
   const saveActiveFieldSet = async (nextFields: FieldDefinition[]) => {
@@ -913,7 +914,7 @@ export default function ExcelWorkbench() {
             <small>{workbookAppliedFieldSet ? `当前绑定：${workbookAppliedFieldSet.name}` : "该工作簿尚未绑定字段集"}</small>
             <button disabled={!activeFieldSet || activeFieldSetAppliedToWorkbook} onClick={() => void applyActiveFieldSetToWorkbook()}>{activeFieldSetAppliedToWorkbook ? "已应用" : workbookAppliedFieldSet ? "替换应用" : "应用字段集"}</button>
           </div>
-          <div className="target-binding"><span>目标表</span><select value={boundSheet.id} onChange={(event) => selectBoundSheet(event.target.value)} aria-label="字段集目标工作表">{workbook.sheets.map((sheet) => <option key={sheet.id} value={sheet.id}>{sheet.name}</option>)}</select>{boundSheet.id !== activeSheet.id && <button aria-label="应用到当前工作表" onClick={() => selectBoundSheet(activeSheet.id)}>当前</button>}</div>
+          <div className="target-binding"><span>目标表</span><select value={activeSheet.id} onChange={(event) => selectSheet(event.target.value)} aria-label="选择当前工作表并作为字段集计算目标">{workbook.sheets.map((sheet) => <option key={sheet.id} value={sheet.id}>{sheet.name}</option>)}</select></div>
           <div className="field-list">
             {activeFieldSet?.fields.map((field) => {
               const result = results.get(field.id);

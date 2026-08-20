@@ -4,7 +4,7 @@ import {
   AlertCircle, Braces, Check, ChevronDown, CirclePlus, Clipboard, Copy, FileJson,
   FilePlus2, FileSpreadsheet, FolderOpen, FunctionSquare, Layers3, Link2,
   MoreHorizontal, PanelRight, Pencil, Plus, Save, Search, Settings,
-  TableProperties, Trash2, X,
+  Star, TableProperties, Trash2, X,
 } from "lucide-react";
 import {
   useDeferredValue, useEffect, useMemo, useRef, useState,
@@ -16,6 +16,7 @@ import {
   type CellSelection,
 } from "./cell-selection";
 import type { FieldDefinition, FieldResult, FieldSet, FieldType, ParsedWorkbook } from "./domain";
+import { orderFieldsForDisplay } from "./field-order";
 import {
   loadFieldSets, loadSavedWorkbooks, loadWorkbookFieldSetBindings, persistFieldSet,
   persistWorkbook, persistWorkbookFieldSetBinding, removeBindingsForFieldSet,
@@ -583,6 +584,13 @@ export default function ExcelWorkbench() {
     if (activeFieldSet) await saveActiveFieldSet(activeFieldSet.fields.filter((field) => field.id !== fieldId));
   };
 
+  const toggleFieldStar = async (field: FieldDefinition) => {
+    if (!activeFieldSet) return;
+    const starred = !field.starred;
+    await saveActiveFieldSet(activeFieldSet.fields.map((item) => item.id === field.id ? { ...item, starred } : item));
+    setNotice({ kind: "success", text: starred ? `${field.name} 已标星并置顶` : `${field.name} 已取消星标` });
+  };
+
   const createFieldSet = async () => {
     const name = fieldSetName.trim();
     if (!name) return;
@@ -775,6 +783,7 @@ export default function ExcelWorkbench() {
   const displayColumnCount = Math.min(Math.max(activeSheet.colCount, viewPreferences.fillBlankGrid ? 5 : 1), 30);
   const displayRowCount = Math.min(Math.max(activeSheet.rowCount, viewPreferences.fillBlankGrid ? 28 : 1), 300);
   const gridContentWidth = displayColumnCount * 112 + 42;
+  const displayFields = useMemo(() => orderFieldsForDisplay(activeFieldSet?.fields ?? []), [activeFieldSet]);
   const successCount = activeFieldSet?.fields.filter((field) => !results.get(field.id)?.error).length ?? 0;
   const contextFieldId = contextMenu?.target.kind === "field" ? contextMenu.target.fieldId : undefined;
   const contextField = contextFieldId
@@ -954,12 +963,12 @@ export default function ExcelWorkbench() {
           </div>
           <div className="target-binding"><span>目标表</span><select value={activeSheet.id} onChange={(event) => selectSheet(event.target.value)} aria-label="选择当前工作表并作为字段集计算目标">{workbook.sheets.map((sheet) => <option key={sheet.id} value={sheet.id}>{sheet.name}</option>)}</select></div>
           <div className="field-list">
-            {activeFieldSet?.fields.map((field) => {
+            {displayFields.map((field) => {
               const result = results.get(field.id);
               return (
-                <article key={field.id} data-field-id={field.id} className={`field-card ${field.type === "number" && !result?.error ? "result-card" : ""} ${result?.error ? "field-error" : ""} ${previewedListFieldId === field.id ? "previewing-list" : ""}`}>
+                <article key={field.id} data-field-id={field.id} className={`field-card ${field.starred ? "starred" : ""} ${field.type === "number" && !result?.error ? "result-card" : ""} ${result?.error ? "field-error" : ""} ${previewedListFieldId === field.id ? "previewing-list" : ""}`}>
                   <button className="field-interaction-layer" aria-label={field.type === "list" ? `单击显示 ${field.name} 的单元格范围，双击编辑` : `双击编辑 ${field.name}`} onClick={field.type === "list" ? () => previewListField(field) : undefined} onDoubleClick={() => openEditField(field)} />
-                  <div className="field-title"><span className={`type-pill ${field.type}`}>{field.type.toUpperCase()}</span><span className="field-name">{field.name}</span><button className="field-delete" aria-label={`删除 ${field.name}`} onClick={() => void deleteField(field.id)} onDoubleClick={(event) => event.stopPropagation()}><Trash2 size={13} /></button></div>
+                  <div className="field-title"><span className={`type-pill ${field.type}`}>{field.type.toUpperCase()}</span><span className="field-name">{field.name}</span><button className={`field-star ${field.starred ? "active" : ""}`} aria-label={field.starred ? `取消 ${field.name} 的星标` : `标星并置顶 ${field.name}`} aria-pressed={Boolean(field.starred)} title={field.starred ? "取消星标" : "标星并置顶"} onClick={() => void toggleFieldStar(field)} onDoubleClick={(event) => event.stopPropagation()}><Star size={13} fill={field.starred ? "currentColor" : "none"} /></button><button className="field-delete" aria-label={`删除 ${field.name}`} onClick={() => void deleteField(field.id)} onDoubleClick={(event) => event.stopPropagation()}><Trash2 size={13} /></button></div>
                   <div className="formula-preview"><code>{field.formula}</code></div>
                   {result?.error ? <div className="field-error-message"><AlertCircle size={12} /> {result.error}</div>
                     : result?.value?.kind === "list" ? <div className="field-result"><span>{result.value.addresses.length} 个单元格</span><strong>{result.value.addresses.length ? `${result.value.addresses[0]}:${result.value.addresses.at(-1)}` : "空列表"}</strong></div>
@@ -1007,6 +1016,7 @@ export default function ExcelWorkbench() {
 
           {contextMenu.target.kind === "field" && contextField && <>
             <button role="menuitem" onClick={() => { openEditField(contextField); setContextMenu(null); }}><Pencil size={14} /><span>编辑字段</span></button>
+            <button role="menuitem" onClick={() => { void toggleFieldStar(contextField); setContextMenu(null); }}><Star size={14} fill={contextField.starred ? "currentColor" : "none"} /><span>{contextField.starred ? "取消星标" : "标星并置顶"}</span></button>
             <button role="menuitem" onClick={() => { void copyText(contextField.formula, `已复制 ${contextField.name} 的公式`); setContextMenu(null); }}><Clipboard size={14} /><span>复制计算公式</span></button>
             <button role="menuitem" onClick={() => openNumberFromField(contextField)}><FunctionSquare size={14} /><span>基于此字段新建 Number</span></button>
             <div className="context-separator" />

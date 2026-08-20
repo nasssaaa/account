@@ -28,6 +28,7 @@ export interface FieldDefinition {
   name: string;
   type: FieldType;
   formula: string;
+  starred?: boolean;
 }
 
 export interface FieldSet {

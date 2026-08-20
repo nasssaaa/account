@@ -121,7 +121,6 @@ export default function ExcelWorkbench() {
   const fieldSetInputRef = useRef<HTMLInputElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
   const gridWrapRef = useRef<HTMLDivElement>(null);
-  const gridHorizontalScrollRef = useRef<HTMLDivElement>(null);
   const sheetTabsRef = useRef<HTMLDivElement>(null);
   const fieldNameInputRef = useRef<HTMLInputElement>(null);
   const formulaEditorRef = useRef<FormulaEditorHandle>(null);
@@ -243,8 +242,7 @@ export default function ExcelWorkbench() {
 
   useEffect(() => {
     const grid = gridWrapRef.current;
-    const scrollbar = gridHorizontalScrollRef.current;
-    if (!grid || !scrollbar) return;
+    if (!grid) return;
     const handleHorizontalWheel = (event: WheelEvent) => {
       const rawDelta = Math.abs(event.deltaX) > 0.5 ? event.deltaX : event.shiftKey ? event.deltaY : 0;
       if (rawDelta === 0) return;
@@ -255,10 +253,6 @@ export default function ExcelWorkbench() {
           : 1;
       event.preventDefault();
       grid.scrollLeft = Math.max(0, Math.min(maxScrollLeft, grid.scrollLeft + rawDelta * multiplier));
-      const scrollbarMax = scrollbar.scrollWidth - scrollbar.clientWidth;
-      scrollbar.scrollLeft = maxScrollLeft > 0 && scrollbarMax > 0
-        ? (grid.scrollLeft / maxScrollLeft) * scrollbarMax
-        : 0;
     };
     grid.addEventListener("wheel", handleHorizontalWheel, { passive: false });
     return () => grid.removeEventListener("wheel", handleHorizontalWheel);
@@ -778,26 +772,6 @@ export default function ExcelWorkbench() {
     });
   };
 
-  const syncHorizontalScrollbarFromGrid = () => {
-    const grid = gridWrapRef.current;
-    const scrollbar = gridHorizontalScrollRef.current;
-    if (!grid || !scrollbar) return;
-    const gridMax = grid.scrollWidth - grid.clientWidth;
-    const scrollbarMax = scrollbar.scrollWidth - scrollbar.clientWidth;
-    const next = gridMax > 0 && scrollbarMax > 0 ? (grid.scrollLeft / gridMax) * scrollbarMax : 0;
-    if (Math.abs(scrollbar.scrollLeft - next) > 0.5) scrollbar.scrollLeft = next;
-  };
-
-  const syncGridFromHorizontalScrollbar = () => {
-    const grid = gridWrapRef.current;
-    const scrollbar = gridHorizontalScrollRef.current;
-    if (!grid || !scrollbar) return;
-    const gridMax = grid.scrollWidth - grid.clientWidth;
-    const scrollbarMax = scrollbar.scrollWidth - scrollbar.clientWidth;
-    const next = gridMax > 0 && scrollbarMax > 0 ? (scrollbar.scrollLeft / scrollbarMax) * gridMax : 0;
-    if (Math.abs(grid.scrollLeft - next) > 0.5) grid.scrollLeft = next;
-  };
-
   const displayColumnCount = Math.min(Math.max(activeSheet.colCount, viewPreferences.fillBlankGrid ? 5 : 1), 30);
   const displayRowCount = Math.min(Math.max(activeSheet.rowCount, viewPreferences.fillBlankGrid ? 28 : 1), 300);
   const gridContentWidth = displayColumnCount * 112 + 42;
@@ -933,7 +907,7 @@ export default function ExcelWorkbench() {
 
         <section className="sheet-stage">
           <div className="sheet-toolbar"><div className="cell-reference">{selectedRangeAddress}</div><div className="formula-bar"><FunctionSquare size={16} /><span>{selectedCellData?.formula ? `=${selectedCellData.formula}` : selectedCellData?.display ?? ""}</span>{selectedRangeSize > 1 && <small>{selectedRangeSize} 个单元格</small>}</div></div>
-          <div ref={gridWrapRef} className="grid-wrap" onScroll={syncHorizontalScrollbarFromGrid}>
+          <div ref={gridWrapRef} className="grid-wrap">
             <table className="excel-grid live-grid" style={{ minWidth: gridContentWidth }}>
               <thead><tr className="column-letters"><th className="corner" />{Array.from({ length: displayColumnCount }, (_, column) => <th key={column}>{indexToColumn(column)}</th>)}</tr></thead>
               <tbody>
@@ -957,9 +931,6 @@ export default function ExcelWorkbench() {
                 ))}
               </tbody>
             </table>
-          </div>
-          <div ref={gridHorizontalScrollRef} className="grid-horizontal-scroll" aria-label="表格横向滚动条" onScroll={syncGridFromHorizontalScrollbar}>
-            <div style={{ width: gridContentWidth }} />
           </div>
           <footer className="sheet-tabs">
             <button className="add-sheet" aria-label="导入一个或多个 Excel 工作簿" onClick={() => fileInputRef.current?.click()}><Plus size={16} /></button>

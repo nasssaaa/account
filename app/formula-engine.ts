@@ -586,6 +586,12 @@ export function resolveList(formula: string, sheet: ParsedSheet, resolveSymbol?:
     return makeRange(sheet, start.row, start.column, end.row, end.column);
   }
 
+  if (/^(start|end)\(([\s\S]*)\)$/i.test(source)) {
+    const endpoint = resolveRangeEndpoint(source, sheet);
+    const address = `${indexToColumn(endpoint.column)}${endpoint.row + 1}`;
+    return { kind: "list", addresses: [address], values: [valueAt(sheet, endpoint.row, endpoint.column)] };
+  }
+
   const filtered = source.match(/^filter\s*\(([\s\S]*)\)$/i);
   if (filtered) {
     const args = splitTopLevelArguments(filtered[1]);
@@ -673,7 +679,7 @@ export function resolveList(formula: string, sheet: ParsedSheet, resolveSymbol?:
     return resolved;
   }
 
-  throw new Error("列表公式需要使用 []、[A1, A3]、A1:A10、固定单元格与 start/end 的组合、filter(...)、map(...) 或 List 字段");
+  throw new Error("列表公式需要使用 []、[A1, A3]、A1:A10、start/end、filter(...)、map(...) 或 List 字段");
 }
 
 type ExpressionValue = number | ListValue;
@@ -774,6 +780,9 @@ class NumberExpressionParser {
       if (normalizedName === "if") {
         return this.callIf(this.readFunctionArgumentSources(name));
       }
+      if (["sum", "average", "avg", "count", "min", "max"].includes(normalizedName)) {
+        return this.callListAggregate(name, this.readFunctionArgumentSources(name));
+      }
       if (normalizedName === "start" || normalizedName === "end") {
         return this.callNumberEndpoint(name, this.readFunctionArgumentSources(name));
       }
@@ -840,6 +849,18 @@ class NumberExpressionParser {
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(`if() ${branchName}的返回值必须是 Number：${message}`);
     }
+  }
+
+  private callListAggregate(name: string, args: string[]): number {
+    if (args.length !== 1 || !args[0]?.trim()) throw new Error(`${name}() 需要一个 List 参数`);
+    let list: ListValue;
+    try {
+      list = resolveList(args[0], this.sheet, this.resolveSymbol);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`${name}() 需要 List 参数：${message}`);
+    }
+    return this.call(name, [list]);
   }
 
   private callNumberEndpoint(name: string, args: string[]): number {

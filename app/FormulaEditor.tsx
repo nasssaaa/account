@@ -207,7 +207,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
           const mapExpressionContext = Boolean(activeCall?.name === "map" && activeArgument === 1);
           const ifContext = Boolean(activeCall?.name === "if");
           const columnContext = Boolean(activeCall && ["start", "end", "filter", "map"].includes(activeCall.name) && activeArgument === 0);
-          const listArgumentContext = /(?:sum|average|avg|count|min|max)\(\s*[\p{L}\p{N}_]*$/iu.test(prefix);
+          const listArgumentContext = Boolean(activeCall && ["sum", "average", "avg", "count", "min", "max"].includes(activeCall.name) && activeArgument === 0);
 
           if (ordinalContext) {
             for (let ordinal = 1; ordinal <= 5; ordinal += 1) {
@@ -320,8 +320,9 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               suggestions.push({ label: column, kind: monaco.languages.CompletionItemKind.EnumMember, insertText: column, detail: `${column} 列`, range });
             }
           } else {
-            for (const item of FORMULA_FUNCTIONS.filter((entry) => entry.availableFor.includes(current.fieldType))) {
-              const insertText = item.name === "if" && current.fieldType === "list"
+            const suggestionType = listArgumentContext ? "list" : current.fieldType;
+            for (const item of FORMULA_FUNCTIONS.filter((entry) => entry.availableFor.includes(suggestionType))) {
+              const insertText = item.name === "if" && suggestionType === "list"
                 ? "if(${1:I5} is number, ${2:A1:A10}, ${3:B1:B10})"
                 : item.snippet;
               suggestions.push({

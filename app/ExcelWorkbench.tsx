@@ -912,11 +912,11 @@ export default function ExcelWorkbench() {
             <>
               <div className="panel-heading"><span>公式参考</span><FunctionSquare size={15} /></div>
               <div className="formula-reference">
-                <section><span className="type-pill list">LIST</span><strong>动态列表</strong><code>start(C, row =&gt; row.A == &quot;华东区&quot;, 1):end(C, row =&gt; row.C is number, 1)</code><small>start/end 支持同行 Lambda；第三个参数指定正数或倒数第几个匹配项</small></section>
+                <section><span className="type-pill list">LIST</span><strong>动态列表</strong><code>start(C, row =&gt; row.A == &quot;华东区&quot;, 1):end(C, row =&gt; row.C is number, 1)</code><small>用冒号连接时组成范围；在 List 公式中单独使用时是只含匹配单元格的列表</small></section>
                 <section><span className="type-pill list">LIST</span><strong>按行筛选</strong><code>filter(C, row =&gt; row.A == &quot;华东区&quot; and row.C &gt; 0)</code><small>逐行判断，row.A 可读取目标单元格同行的其他列；返回匹配行的 C 列</small></section>
                 <section><span className="type-pill list">LIST</span><strong>逐行转换</strong><code>map(filter(C, row =&gt; row.C is number), row =&gt; row.C - row.D)</code><small>可先筛掉表头；地址保持不变，值替换为每行表达式结果</small></section>
                 <section><span className="type-pill list">LIST</span><strong>列表字面量</strong><code>[A1:A10, C1, income]</code><small>[] 表示空列表；可按顺序组合单元格、范围、filter/map 和已有 List 字段</small></section>
-                <section><span className="type-pill list">LIST</span><strong>条件列表</strong><code>if(mode &gt; 0, income, cost)</code><small>命中的返回分支必须是范围、filter、map、List 字段或嵌套 List if</small></section>
+                <section><span className="type-pill list">LIST</span><strong>条件列表</strong><code>if(mode &gt; 0, income, cost)</code><small>命中的返回分支可用 []、范围、start/end、filter/map、List 字段或嵌套 List if</small></section>
                 <section><span className="type-pill number">NUMBER</span><strong>列表聚合</strong><code>sum(income) - sum(cost)</code><small>支持 sum、average、count、min、max</small></section>
                 <section><span className="type-pill number">NUMBER</span><strong>首尾数值</strong><code>end(C, row =&gt; row.C is number, 1) - start(C, row =&gt; row.C is number, 1)</code><small>start/end 在 Number 公式中单独使用时返回匹配单元格里的数值</small></section>
                 <section><span className="type-pill number">NUMBER</span><strong>条件返回</strong><code>if(I5 is number, I5, 0)</code><small>支持类型判断、比较、and、or、not；两个返回分支必须是 Number</small></section>

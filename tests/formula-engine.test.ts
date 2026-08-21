@@ -184,6 +184,29 @@ test("list literals reject empty items and non-cell scalar values", () => {
   assert.throws(() => resolveList("[123]", salesSheet), /第 1 项必须是单元格或 List/);
 });
 
+test("standalone start and end return one-cell Lists in List formulas", () => {
+  const first = resolveList("start(C, row => row.C is number)", salesSheet);
+  assert.deepEqual(first, { kind: "list", addresses: ["C2"], values: [128400] });
+
+  const secondLast = resolveList("end(C, value is number, 2)", salesSheet);
+  assert.deepEqual(secondLast, { kind: "list", addresses: ["C7"], values: [118900] });
+
+  const combined = resolveList("[start(C, value is number), end(C, value is number)]", salesSheet);
+  assert.deepEqual(combined, { kind: "list", addresses: ["C2", "C8"], values: [128400, 201500] });
+});
+
+test("start and end act as one-cell Lists inside List-taking Number functions", () => {
+  const fields: FieldDefinition[] = [
+    { id: "first-sum", name: "firstSum", type: "number", formula: "sum(start(C, value is number))" },
+    { id: "last-count", name: "lastCount", type: "number", formula: "count(end(C, value is number))" },
+    { id: "conditional-sum", name: "conditionalSum", type: "number", formula: "sum(if(C2 > 0, start(C, value is number), []))" },
+  ];
+  const results = evaluateFieldSet(fields, salesSheet);
+  assert.deepEqual(results.get("first-sum")?.value, { kind: "number", value: 128400 });
+  assert.deepEqual(results.get("last-count")?.value, { kind: "number", value: 1 });
+  assert.deepEqual(results.get("conditional-sum")?.value, { kind: "number", value: 128400 });
+});
+
 test("start and end return matched cell values in Number formulas", () => {
   const fields: FieldDefinition[] = [
     { id: "first", name: "first", type: "number", formula: "start(C, row => row.C is number)" },

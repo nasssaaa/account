@@ -44,6 +44,14 @@ function fieldHelp(field: FormulaFieldSuggestion): FormulaHelp {
 
 interface ActiveFormulaCall { name: string; args: string[]; }
 
+function formulaTargetColumn(source: string, fallback: string): string {
+  const trimmed = source.trim();
+  return trimmed.match(/^([A-Z]+)(?:\s*:|\s*$)/i)?.[1]?.toUpperCase()
+    ?? trimmed.match(/^(?:filter|map)\s*\(\s*([A-Z]+)/i)?.[1]?.toUpperCase()
+    ?? trimmed.match(/^start\s*\(\s*([A-Z]+)/i)?.[1]?.toUpperCase()
+    ?? fallback;
+}
+
 function splitActiveArguments(source: string): string[] {
   const args: string[] = [];
   let start = 0;
@@ -192,7 +200,8 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
           const activeArgument = activeCall ? activeCall.args.length - 1 : -1;
           const ordinalContext = Boolean(activeCall && ["start", "end"].includes(activeCall.name) && activeArgument === 2);
           const conditionContext = Boolean(activeCall && ["start", "end", "filter"].includes(activeCall.name) && activeArgument === 1);
-          const columnContext = Boolean(activeCall && ["start", "end", "filter"].includes(activeCall.name) && activeArgument === 0);
+          const mapExpressionContext = Boolean(activeCall?.name === "map" && activeArgument === 1);
+          const columnContext = Boolean(activeCall && ["start", "end", "filter", "map"].includes(activeCall.name) && activeArgument === 0);
           const listArgumentContext = /(?:sum|average|avg|count|min|max)\(\s*[\p{L}\p{N}_]*$/iu.test(prefix);
 
           if (ordinalContext) {
@@ -203,7 +212,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
             const conditionSource = activeCall?.args[1] ?? "";
             const lambda = conditionSource.match(/^\s*(?:\(\s*([\p{L}_][\p{L}\p{N}_]*)\s*\)|([\p{L}_][\p{L}\p{N}_]*))\s*=>/u);
             const rowParameter = lambda?.[1] ?? lambda?.[2];
-            const targetColumn = activeCall?.args[0]?.trim().match(/^([A-Z]+)/i)?.[1]?.toUpperCase() ?? current.columns[0] ?? "A";
+            const targetColumn = formulaTargetColumn(activeCall?.args[0] ?? "", current.columns[0] ?? "A");
             const targetValue = rowParameter ? `${rowParameter}.${targetColumn}` : "value";
             if (activeCall?.name === "filter" && !rowParameter) {
               suggestions.push({
@@ -239,6 +248,39 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
             }
             for (const operator of FORMULA_CONDITION_OPERATORS) {
               suggestions.push({ label: operator.label, kind: monaco.languages.CompletionItemKind.Operator, insertText: operator.label, detail: operator.description, sortText: `0_${operator.label}`, range });
+            }
+          } else if (mapExpressionContext) {
+            const expressionSource = activeCall?.args[1] ?? "";
+            const lambda = expressionSource.match(/^\s*(?:\(\s*([\p{L}_][\p{L}\p{N}_]*)\s*\)|([\p{L}_][\p{L}\p{N}_]*))\s*=>/u);
+            const rowParameter = lambda?.[1] ?? lambda?.[2];
+            const targetColumn = formulaTargetColumn(activeCall?.args[0] ?? "", current.columns[0] ?? "A");
+            if (!rowParameter) {
+              suggestions.push({
+                label: `row => row.${targetColumn}`,
+                kind: monaco.languages.CompletionItemKind.Snippet,
+                insertText: `\${1:row} => \${1:row}.${targetColumn}`,
+                insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
+                detail: `逐行转换 ${targetColumn} 列，可用 row.A 访问同行其他列`,
+                sortText: "0_lambda",
+                range,
+              });
+            } else {
+              const referenceSuffix = prefix.match(new RegExp(`${rowParameter}\\.[A-Z]*$`, "i"))?.[0];
+              const referenceStart = referenceSuffix ? model.getPositionAt(offset - referenceSuffix.length) : null;
+              const referenceRange = referenceStart
+                ? new monaco.Range(referenceStart.lineNumber, referenceStart.column, position.lineNumber, position.column)
+                : range;
+              for (const column of current.columns) {
+                suggestions.push({
+                  label: `${rowParameter}.${column}`,
+                  kind: monaco.languages.CompletionItemKind.Field,
+                  insertText: `${rowParameter}.${column}`,
+                  detail: `当前行的 ${column} 列单元格`,
+                  sortText: `0_column_${column}`,
+                  range: referenceRange,
+                });
+              }
+              suggestions.push({ label: "value", kind: monaco.languages.CompletionItemKind.Variable, insertText: "value", detail: `当前行 ${targetColumn} 列的值`, range });
             }
           } else if (columnContext) {
             for (const column of current.columns) {
@@ -302,6 +344,8 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
             ? [{ label: "column", documentation: "目标列，例如 C" }, { label: "condition", documentation: "支持 and、or、not 和括号，例如 value is number and value > 0" }, { label: "index = 1", documentation: item.name === "start" ? "从上往下第几个匹配项，必须是正整数" : "从下往上倒数第几个匹配项，必须是正整数" }]
             : item.name === "filter"
               ? [{ label: "column", documentation: "要返回的目标列，例如 C" }, { label: "row => condition", documentation: "逐行判断；row.A、row.B 可读取同行其他列，例如 row => row.A == \"华东区\"" }]
+              : item.name === "map"
+                ? [{ label: "column/list", documentation: "目标列或列表公式，例如 C、filter(C, row => row.C is number)" }, { label: "row => expression", documentation: "逐行计算；例如 row => row.C - row.D，支持同行列引用和四则运算" }]
               : [{ label: "list", documentation: "List 类型字段" }];
           return {
             value: { signatures: [{ label: item.signature, documentation: item.description, parameters }], activeSignature: 0, activeParameter },

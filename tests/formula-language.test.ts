@@ -25,3 +25,9 @@ test("filter help recommends a row-aware lambda", () => {
   assert.equal(help?.signature, "filter(column, row => condition)");
   assert.match(help?.detail ?? "", /row\.A/);
 });
+
+test("map help describes row transformation results", () => {
+  const help = formulaHelpForName("map");
+  assert.equal(help?.signature, "map(column/list, row => expression)");
+  assert.match(help?.detail ?? "", /row\.C - row\.D/);
+});

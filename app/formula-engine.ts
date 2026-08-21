@@ -236,6 +236,153 @@ function compileCondition(source: string, scope: ConditionCompileScope = {}): Co
   return compileConditionExpression(normalizeCondition(source), scope);
 }
 
+class MapExpressionParser {
+  private position = 0;
+
+  constructor(
+    private readonly source: string,
+    private readonly scope: ConditionCompileScope,
+  ) {}
+
+  parse(): OperandResolver {
+    const result = this.parseAdditive();
+    this.skipWhitespace();
+    if (this.position !== this.source.length) throw new Error(`无法识别：${this.source.slice(this.position)}`);
+    return result;
+  }
+
+  private parseAdditive(): OperandResolver {
+    let left = this.parseMultiplicative();
+    while (true) {
+      this.skipWhitespace();
+      const operator = this.source[this.position];
+      if (operator !== "+" && operator !== "-") return left;
+      this.position += 1;
+      const right = this.parseMultiplicative();
+      left = this.combine(left, right, operator);
+    }
+  }
+
+  private parseMultiplicative(): OperandResolver {
+    let left = this.parseUnary();
+    while (true) {
+      this.skipWhitespace();
+      const operator = this.source[this.position];
+      if (operator !== "*" && operator !== "/") return left;
+      this.position += 1;
+      const right = this.parseUnary();
+      left = this.combine(left, right, operator);
+    }
+  }
+
+  private parseUnary(): OperandResolver {
+    this.skipWhitespace();
+    const operator = this.source[this.position];
+    if (operator !== "+" && operator !== "-") return this.parsePrimary();
+    this.position += 1;
+    const operand = this.parseUnary();
+    return (context) => {
+      const value = operand(context);
+      if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`一元 ${operator} 只能用于数值`);
+      return operator === "-" ? -value : value;
+    };
+  }
+
+  private parsePrimary(): OperandResolver {
+    this.skipWhitespace();
+    if (this.source[this.position] === "(") {
+      this.position += 1;
+      const expression = this.parseAdditive();
+      this.skipWhitespace();
+      if (this.source[this.position] !== ")") throw new Error("map() 表达式缺少右括号 )");
+      this.position += 1;
+      return expression;
+    }
+
+    const remaining = this.source.slice(this.position);
+    const quoted = remaining.match(/^(?:"([^"\\]*(?:\\.[^"\\]*)*)"|'([^'\\]*(?:\\.[^'\\]*)*)')/);
+    if (quoted) {
+      this.position += quoted[0].length;
+      const value = (quoted[1] ?? quoted[2]).replace(/\\([\\"'])/g, "$1");
+      return () => value;
+    }
+
+    const number = remaining.match(/^\d+(?:\.\d+)?/);
+    if (number) {
+      this.position += number[0].length;
+      const value = Number(number[0]);
+      return () => value;
+    }
+
+    const identifier = remaining.match(/^[\p{L}_][\p{L}\p{N}_]*/u)?.[0];
+    if (!identifier) throw new Error(`map() 表达式无法识别：${remaining || "表达式末尾"}`);
+    this.position += identifier.length;
+    if (this.source[this.position] === ".") {
+      this.position += 1;
+      const column = this.source.slice(this.position).match(/^[A-Z]+/i)?.[0];
+      if (!column) throw new Error(`${identifier}. 后面需要列名`);
+      this.position += column.length;
+      return compileOperand(`${identifier}.${column}`, this.scope);
+    }
+    return compileOperand(identifier, this.scope);
+  }
+
+  private combine(left: OperandResolver, right: OperandResolver, operator: string): OperandResolver {
+    return (context) => {
+      const leftValue = left(context);
+      const rightValue = right(context);
+      if (operator === "+" && typeof leftValue === "string" && typeof rightValue === "string") {
+        return leftValue + rightValue;
+      }
+      if (
+        typeof leftValue !== "number" || !Number.isFinite(leftValue)
+        || typeof rightValue !== "number" || !Number.isFinite(rightValue)
+      ) {
+        throw new Error(`${operator} 两侧必须都是数值${operator === "+" ? "或都是文本" : ""}`);
+      }
+      if (operator === "+") return leftValue + rightValue;
+      if (operator === "-") return leftValue - rightValue;
+      if (operator === "*") return leftValue * rightValue;
+      if (rightValue === 0) throw new Error("不能除以 0");
+      return leftValue / rightValue;
+    };
+  }
+
+  private skipWhitespace(): void {
+    while (/\s/.test(this.source[this.position] ?? "")) this.position += 1;
+  }
+}
+
+function compileMapExpression(source: string, scope: ConditionCompileScope): OperandResolver {
+  try {
+    return new MapExpressionParser(source, scope).parse();
+  } catch (valueExpressionError) {
+    try {
+      const predicate = compileCondition(source, scope);
+      return (context) => predicate(context);
+    } catch {
+      throw valueExpressionError;
+    }
+  }
+}
+
+function parseSingleColumnArgument(source: string, sheet: ParsedSheet, functionName: "filter" | "map"): { column: number; columnName: string } {
+  const target = source.match(/^([A-Z]+)(?:\s*:\s*([A-Z]+))?$/i);
+  if (!target || (target[2] && target[1].toUpperCase() !== target[2].toUpperCase())) {
+    throw new Error(`${functionName}() 第一个参数必须是单列，例如 C（旧写法 C:C 也支持）`);
+  }
+  const columnName = target[1].toUpperCase();
+  const column = columnToIndex(columnName);
+  if (column >= sheet.colCount) throw new Error(`工作表中不存在 ${columnName} 列`);
+  return { column, columnName };
+}
+
+function parseRowLambda(source: string): { rowParameter: string; expression: string } | null {
+  const lambda = source.match(/^(?:\(\s*([\p{L}_][\p{L}\p{N}_]*)\s*\)|([\p{L}_][\p{L}\p{N}_]*))\s*=>\s*([\s\S]*)$/u);
+  if (!lambda) return null;
+  return { rowParameter: lambda[1] ?? lambda[2], expression: lambda[3].trim() };
+}
+
 function makeRange(
   sheet: ParsedSheet,
   startRow: number,
@@ -358,17 +505,10 @@ export function resolveList(formula: string, sheet: ParsedSheet): ListValue {
     if (args.length !== 2 || args.some((argument) => !argument)) {
       throw new Error("filter() 需要目标列和 Lambda 条件两个参数");
     }
-    const target = args[0].match(/^([A-Z]+)(?:\s*:\s*([A-Z]+))?$/i);
-    if (!target || (target[2] && target[1].toUpperCase() !== target[2].toUpperCase())) {
-      throw new Error("filter() 第一个参数必须是单列，例如 C（旧写法 C:C 也支持）");
-    }
-    const columnName = target[1].toUpperCase();
-    const column = columnToIndex(columnName);
-    if (column >= sheet.colCount) throw new Error(`工作表中不存在 ${columnName} 列`);
-
-    const lambda = args[1].match(/^(?:\(\s*([\p{L}_][\p{L}\p{N}_]*)\s*\)|([\p{L}_][\p{L}\p{N}_]*))\s*=>\s*([\s\S]*)$/u);
-    const rowParameter = lambda?.[1] ?? lambda?.[2];
-    const condition = lambda?.[3] ?? args[1];
+    const { column, columnName } = parseSingleColumnArgument(args[0], sheet, "filter");
+    const lambda = parseRowLambda(args[1]);
+    const rowParameter = lambda?.rowParameter;
+    const condition = lambda?.expression ?? args[1];
     if (rowParameter && !condition.trim()) throw new Error("filter() 的 Lambda 条件不能为空");
     const matchesCondition = compileCondition(condition, rowParameter ? { rowParameter } : {});
     const addresses: string[] = [];
@@ -378,6 +518,52 @@ export function resolveList(formula: string, sheet: ParsedSheet): ListValue {
       if (matchesCondition({ value, row, sheet })) {
         addresses.push(`${columnName}${row + 1}`);
         values.push(value);
+      }
+    }
+    return { kind: "list", addresses, values };
+  }
+
+  const mapped = source.match(/^map\s*\(([\s\S]*)\)$/i);
+  if (mapped) {
+    const args = splitTopLevelArguments(mapped[1]);
+    if (args.length !== 2 || args.some((argument) => !argument)) {
+      throw new Error("map() 需要目标列和 Lambda 表达式两个参数");
+    }
+    const lambda = parseRowLambda(args[1]);
+    if (!lambda) throw new Error("map() 的第二个参数必须是行 Lambda，例如 row => row.C");
+    if (!lambda.expression) throw new Error("map() 的 Lambda 表达式不能为空");
+    const transform = compileMapExpression(lambda.expression, { rowParameter: lambda.rowParameter });
+
+    let sourceList: ListValue;
+    if (/^[A-Z]+(?:\s*:\s*[A-Z]+)?$/i.test(args[0])) {
+      const { column, columnName } = parseSingleColumnArgument(args[0], sheet, "map");
+      sourceList = {
+        kind: "list",
+        addresses: Array.from({ length: sheet.rowCount }, (_, row) => `${columnName}${row + 1}`),
+        values: Array.from({ length: sheet.rowCount }, (_, row) => valueAt(sheet, row, column)),
+      };
+    } else {
+      try {
+        sourceList = resolveList(args[0], sheet);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`map() 第一个参数需要是目标列或列表公式：${message}`);
+      }
+    }
+
+    const addresses = [...sourceList.addresses];
+    const values: CellPrimitive[] = [];
+    for (let index = 0; index < sourceList.addresses.length; index += 1) {
+      const address = sourceList.addresses[index];
+      const addressMatch = address.match(/^[A-Z]+(\d+)$/i);
+      if (!addressMatch) throw new Error(`map() 无法识别来源地址：${address}`);
+      const row = Number(addressMatch[1]) - 1;
+      const context = { value: sourceList.values[index], row, sheet };
+      try {
+        values.push(transform(context));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`map() 在 ${address} 计算失败：${message}`);
       }
     }
     return { kind: "list", addresses, values };
@@ -394,7 +580,7 @@ export function resolveList(formula: string, sheet: ParsedSheet): ListValue {
     return { kind: "list", addresses, values };
   }
 
-  throw new Error("列表公式需要使用 A1:A10、固定单元格与 start/end 的组合、filter(...) 或离散单元格列表");
+  throw new Error("列表公式需要使用 A1:A10、固定单元格与 start/end 的组合、filter(...)、map(...) 或离散单元格列表");
 }
 
 type ExpressionValue = number | ListValue;

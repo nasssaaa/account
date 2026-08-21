@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { FieldDefinition } from "../app/domain";
+import type { FieldDefinition, ParsedSheet } from "../app/domain";
 import { evaluateFieldSet, resolveList } from "../app/formula-engine";
 import { sampleWorkbook, starterFieldSet } from "../app/sample-data";
 
@@ -92,6 +92,51 @@ test("filter validates lambda row references and target columns", () => {
   assert.throws(
     () => resolveList("filter(C, row => )", salesSheet),
     /Lambda 条件不能为空/,
+  );
+});
+
+test("map keeps target addresses and replaces values with row lambda results", () => {
+  const list = resolveList("map(C, row => row.D)", salesSheet);
+  assert.deepEqual(list.addresses, ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8"]);
+  assert.deepEqual(list.values, ["成本", 94200, 72500, 110900, 63100, 129800, 86400, 158700]);
+});
+
+test("map supports row arithmetic, parentheses, custom parameters, and conditions", () => {
+  const numericSheet: ParsedSheet = {
+    id: "numeric",
+    name: "数值",
+    rowCount: 2,
+    colCount: 2,
+    cells: [
+      [{ value: 10, display: "10" }, { value: 3, display: "3" }],
+      [{ value: 20, display: "20" }, { value: 5, display: "5" }],
+    ],
+  };
+  const calculated = resolveList("map(A, (item) => (item.A - item.B) * 2)", numericSheet);
+  assert.deepEqual(calculated.values, [14, 30]);
+
+  const conditions = resolveList("map(A, item => item.A > item.B)", numericSheet);
+  assert.deepEqual(conditions.values, [true, true]);
+});
+
+test("map accepts a filtered list so headers can be excluded before arithmetic", () => {
+  const list = resolveList("map(filter(C, row => row.C is number), row => row.C - row.D)", salesSheet);
+  assert.deepEqual(list.addresses, ["C2", "C3", "C4", "C5", "C6", "C7", "C8"]);
+  assert.deepEqual(list.values, [34200, 24300, 42700, 24100, 42500, 32500, 42800]);
+});
+
+test("map validates its lambda and reports the source address for calculation errors", () => {
+  assert.throws(
+    () => resolveList("map(C, row.C)", salesSheet),
+    /第二个参数必须是行 Lambda/,
+  );
+  assert.throws(
+    () => resolveList("map(C, row => )", salesSheet),
+    /Lambda 表达式不能为空/,
+  );
+  assert.throws(
+    () => resolveList("map(C, row => row.C - row.D)", salesSheet),
+    /在 C1 计算失败.*两侧必须都是数值/,
   );
 });
 

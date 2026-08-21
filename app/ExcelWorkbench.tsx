@@ -906,6 +906,7 @@ export default function ExcelWorkbench() {
               <div className="formula-reference">
                 <section><span className="type-pill list">LIST</span><strong>动态列表</strong><code>start(C, value is number and value &gt; 0, 2):end(C, value is number and value &gt; 0, 2)</code><small>条件支持 and、or、not 和括号；第三个参数指定第几个匹配项</small></section>
                 <section><span className="type-pill list">LIST</span><strong>按行筛选</strong><code>filter(C, row =&gt; row.A == &quot;华东区&quot; and row.C &gt; 0)</code><small>逐行判断，row.A 可读取目标单元格同行的其他列；返回匹配行的 C 列</small></section>
+                <section><span className="type-pill list">LIST</span><strong>逐行转换</strong><code>map(filter(C, row =&gt; row.C is number), row =&gt; row.C - row.D)</code><small>可先筛掉表头；地址保持不变，值替换为每行表达式结果</small></section>
                 <section><span className="type-pill list">LIST</span><strong>固定区域</strong><code>A1:A10</code><small>也支持离散列表 (A1,A3,C5)</small></section>
                 <section><span className="type-pill number">NUMBER</span><strong>列表聚合</strong><code>sum(income) - sum(cost)</code><small>支持 sum、average、count、min、max</small></section>
                 <section><span className="type-pill number">NUMBER</span><strong>字段运算</strong><code>revenue * rate + adjustment</code><small>Number 字段之间支持 + - * / 和括号</small></section>

@@ -260,8 +260,12 @@ button { color: inherit; font: inherit; }
 .field-name-error { min-height: 15px; display: flex; align-items: center; gap: 5px; color: #f48771; font-size: 9px; }
 .formula-workspace { margin-top: 14px; min-height: 285px; display: grid; grid-template-columns: minmax(0, 1fr) 250px; border: 1px solid #414141; border-radius: 6px; overflow: hidden; background: #1b1b1c; }
 .formula-editor-column { min-width: 0; display: grid; grid-template-rows: 35px minmax(0, 1fr); }
-.formula-editor-heading { padding: 0 11px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #393939; color: #ccc; font-size: 10px; }
-.formula-editor-heading small { color: #777; font-size: 9px; }
+.formula-editor-heading { min-width: 0; padding: 0 6px 0 11px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid #393939; color: #ccc; font-size: 10px; }
+.formula-editor-heading-actions { min-width: 0; display: flex; align-items: center; gap: 4px; }
+.formula-editor-heading-actions small { max-width: 150px; margin-right: 3px; overflow: hidden; color: #777; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.formula-editor-heading-actions button { height: 24px; padding: 0 7px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: #999; font-size: 9px; white-space: nowrap; }
+.formula-editor-heading-actions button:hover { border-color: #454545; background: #2a2d2e; color: #eee; }
+.formula-editor-heading-actions button:focus-visible { border-color: #007acc; outline: 1px solid #007acc; outline-offset: -1px; }
 .monaco-formula-shell { min-width: 0; min-height: 248px; display: grid; grid-template-rows: minmax(0, 1fr) 25px; background: #1b1b1c; }
 .monaco-formula-editor { width: 100%; min-height: 223px; }
 .monaco-formula-editor .monaco-scrollable-element > .scrollbar { opacity: .46; transition: opacity .16s ease; }

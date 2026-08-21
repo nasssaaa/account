@@ -1089,7 +1089,14 @@ export default function ExcelWorkbench() {
 
           <div className="formula-workspace">
             <div className="formula-editor-column">
-              <div className="formula-editor-heading"><span>计算公式</span><small>{boundSheet.name}</small></div>
+              <div className="formula-editor-heading">
+                <span>计算公式</span>
+                <div className="formula-editor-heading-actions">
+                  <small title={boundSheet.name}>{boundSheet.name}</small>
+                  <button type="button" title="查找全部（Ctrl+F）" aria-label="在公式中查找" onClick={() => formulaEditorRef.current?.openFind()}><Search size={12} /> 查找</button>
+                  <button type="button" title="查找并替换（Ctrl+H）" aria-label="在公式中查找并替换" onClick={() => formulaEditorRef.current?.openReplace()}><Pencil size={12} /> 替换</button>
+                </div>
+              </div>
               <FormulaEditor
                 ref={formulaEditorRef}
                 value={draft.formula}

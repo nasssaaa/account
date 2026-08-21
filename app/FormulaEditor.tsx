@@ -28,6 +28,8 @@ interface FormulaEditorProps {
 
 export interface FormulaEditorHandle {
   focus(): void;
+  openFind(): void;
+  openReplace(): void;
 }
 
 type MonacoApi = typeof import("monaco-editor/editor/editor.api.js");
@@ -107,6 +109,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
   const monacoRef = useRef<MonacoApi | null>(null);
   const changingInternallyRef = useRef(false);
   const focusWhenReadyRef = useRef(false);
+  const pendingFindActionRef = useRef<"find" | "replace" | null>(null);
   const latestRef = useRef(props);
 
   useImperativeHandle(forwardedRef, () => ({
@@ -115,6 +118,18 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
         editorRef.current.focus();
         editorRef.current.trigger("field-name-enter", "editor.action.triggerSuggest", {});
       } else focusWhenReadyRef.current = true;
+    },
+    openFind() {
+      if (editorRef.current) {
+        editorRef.current.focus();
+        editorRef.current.trigger("formula-toolbar", "actions.find", {});
+      } else pendingFindActionRef.current = "find";
+    },
+    openReplace() {
+      if (editorRef.current) {
+        editorRef.current.focus();
+        editorRef.current.trigger("formula-toolbar", "editor.action.startFindReplaceAction", {});
+      } else pendingFindActionRef.current = "replace";
     },
   }), []);
 
@@ -135,6 +150,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
         import("monaco-editor/editor/contrib/parameterHints/browser/parameterHints.js"),
         import("monaco-editor/editor/contrib/hover/browser/hoverContribution.js"),
         import("monaco-editor/editor/contrib/bracketMatching/browser/bracketMatching.js"),
+        import("monaco-editor/editor/contrib/find/browser/findController.js"),
       ]);
       if (cancelled || !containerRef.current) return;
       const workerScope = self as typeof self & { MonacoEnvironment?: { getWorker(): Worker } };
@@ -186,6 +202,13 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
             "editorSuggestWidget.background": "#252526",
             "editorSuggestWidget.selectedBackground": "#094771",
             "editorHoverWidget.background": "#252526",
+            "editorWidget.background": "#252526",
+            "editorWidget.border": "#454545",
+            "input.background": "#1f1f1f",
+            "input.border": "#3c3c3c",
+            "focusBorder": "#007acc",
+            "editor.findMatchBackground": "#515c6a",
+            "editor.findMatchHighlightBackground": "#3a4350",
           },
         });
       }
@@ -481,7 +504,16 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
         const call = prefix.match(/([\p{L}_][\p{L}\p{N}_]*)\([^()]*$/u)?.[1];
         latestRef.current.onContextHelpChange(call ? formulaHelpForName(call) : null);
       }));
-      if (focusWhenReadyRef.current) {
+      if (pendingFindActionRef.current) {
+        const pendingAction = pendingFindActionRef.current;
+        pendingFindActionRef.current = null;
+        editor.focus();
+        editor.trigger(
+          "formula-toolbar",
+          pendingAction === "replace" ? "editor.action.startFindReplaceAction" : "actions.find",
+          {},
+        );
+      } else if (focusWhenReadyRef.current) {
         focusWhenReadyRef.current = false;
         editor.focus();
         editor.trigger("field-name-enter", "editor.action.triggerSuggest", {});
@@ -528,7 +560,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
     }));
   }, [props.diagnostics]);
 
-  return <div className="monaco-formula-shell"><div ref={containerRef} className="monaco-formula-editor" /><div className="formula-editor-status"><span>Enter / Tab 接受补全</span><span>Ctrl+Space 主动提示</span><span>Ctrl+S 保存</span></div></div>;
+  return <div className="monaco-formula-shell"><div ref={containerRef} className="monaco-formula-editor" /><div className="formula-editor-status"><span>Enter / Tab 接受补全</span><span>Ctrl+Space 主动提示</span><span>Ctrl+F / Ctrl+H 查找替换</span><span>Ctrl+S 保存</span></div></div>;
 });
 
 export default FormulaEditor;

@@ -1,4 +1,4 @@
-import { openDB, type DBSchema } from "idb";
+import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import type { FieldSet, ParsedWorkbook } from "./domain";
 
 export interface SavedWorkbookRecord {
@@ -56,24 +56,30 @@ interface LegacyLocalDatabase extends DBSchema {
 }
 
 const apiBase = "http://127.0.0.1:3210/api";
-const legacyDatabasePromise = typeof window === "undefined"
-  ? null
-  : openDB<LegacyLocalDatabase>("excel-field-parser", 3, {
-      upgrade(database, oldVersion) {
-        if (oldVersion < 1) {
-          const store = database.createObjectStore("fieldsets", { keyPath: "id" });
-          store.createIndex("by-updated", "updatedAt");
-        }
-        if (oldVersion < 2) {
-          const store = database.createObjectStore("workbooks", { keyPath: "id" });
-          store.createIndex("by-updated", "updatedAt");
-        }
-        if (oldVersion < 3) {
-          const store = database.createObjectStore("workbookBindings", { keyPath: "workbookId" });
-          store.createIndex("by-fieldset", "fieldSetId");
-        }
-      },
-    });
+const requiredFileServiceApiVersion = 2;
+const legacyMigrationMarker = "excel-parser-file-migration-complete-v1";
+let legacyDatabasePromise: Promise<IDBPDatabase<LegacyLocalDatabase>> | null = null;
+
+function getLegacyDatabase(): Promise<IDBPDatabase<LegacyLocalDatabase>> | null {
+  if (typeof window === "undefined") return null;
+  legacyDatabasePromise ??= openDB<LegacyLocalDatabase>("excel-field-parser", 3, {
+    upgrade(database, oldVersion) {
+      if (oldVersion < 1) {
+        const store = database.createObjectStore("fieldsets", { keyPath: "id" });
+        store.createIndex("by-updated", "updatedAt");
+      }
+      if (oldVersion < 2) {
+        const store = database.createObjectStore("workbooks", { keyPath: "id" });
+        store.createIndex("by-updated", "updatedAt");
+      }
+      if (oldVersion < 3) {
+        const store = database.createObjectStore("workbookBindings", { keyPath: "workbookId" });
+        store.createIndex("by-fieldset", "fieldSetId");
+      }
+    },
+  });
+  return legacyDatabasePromise;
+}
 
 function jsonReplacer(this: Record<string, unknown>, key: string, value: unknown): unknown {
   const original = key ? this[key] : value;
@@ -117,7 +123,13 @@ function jsonBody(value: unknown): Pick<RequestInit, "body" | "headers"> {
 let migrationPromise: Promise<void> | null = null;
 
 async function migrateLegacyBrowserData(): Promise<void> {
-  const database = await legacyDatabasePromise;
+  try {
+    if (window.localStorage.getItem(legacyMigrationMarker) === "1") return;
+  } catch {
+    // Continue with the migration when browser storage is unavailable.
+  }
+  const databasePromise = getLegacyDatabase();
+  const database = databasePromise ? await databasePromise : null;
   if (!database) return;
   const [fieldSets, workbooks, bindings] = await Promise.all([
     database.getAll("fieldsets"),
@@ -143,11 +155,20 @@ async function migrateLegacyBrowserData(): Promise<void> {
     transaction.done,
   ]);
   database.close();
-  try { window.localStorage.removeItem("excel-parser-view-preferences"); } catch { /* Legacy preferences are optional. */ }
+  try {
+    window.localStorage.removeItem("excel-parser-view-preferences");
+    window.localStorage.setItem(legacyMigrationMarker, "1");
+  } catch { /* Legacy preferences and the completion marker are optional. */ }
 }
 
 async function ensureFileStorageReady(): Promise<void> {
-  migrationPromise ??= migrateLegacyBrowserData();
+  migrationPromise ??= (async () => {
+    const health = await apiRequest<{ apiVersion?: number }>("/health");
+    if ((health.apiVersion ?? 0) < requiredFileServiceApiVersion) {
+      throw new Error("本地文件服务版本过旧。为避免一次读取全部工作簿，已停止加载；请关闭旧服务窗口后重新运行“启动本地服务.cmd”");
+    }
+    await migrateLegacyBrowserData();
+  })();
   return migrationPromise;
 }
 

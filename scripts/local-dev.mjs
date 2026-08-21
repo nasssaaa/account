@@ -21,6 +21,7 @@ const apiPort = 3210;
 const maxJsonBytes = 256 * 1024 * 1024;
 const maxExcelBytes = 35 * 1024 * 1024;
 const allowedOrigins = new Set(["http://127.0.0.1:3000", "http://localhost:3000"]);
+const apiVersion = 2;
 const workbookRecordFileName = "工作簿.json";
 const workbookSummaryFileName = "工作簿信息.json";
 
@@ -176,7 +177,7 @@ async function handleApi(request, response) {
   }
 
   if (request.method === "GET" && parts[1] === "health") {
-    sendJson(response, 200, { ok: true, dataPath: dataRoot });
+    sendJson(response, 200, { ok: true, apiVersion, dataPath: dataRoot });
     return;
   }
 

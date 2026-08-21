@@ -8,6 +8,20 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
   throw "未检测到 Node.js，请先安装 Node.js 22 或更高版本。"
 }
 
+$webRunning = $false
+$storageRunning = $false
+try {
+  $webRunning = (Invoke-WebRequest -UseBasicParsing -Uri $localUrl -TimeoutSec 2).StatusCode -eq 200
+} catch {}
+try {
+  $storageRunning = (Invoke-RestMethod -Uri "http://127.0.0.1:3210/api/health" -TimeoutSec 2).ok -eq $true
+} catch {}
+if ($webRunning -and $storageRunning) {
+  Write-Host "Excel 字段解析器已经在运行，正在打开现有页面。" -ForegroundColor Green
+  Start-Process $localUrl
+  exit 0
+}
+
 if (-not (Test-Path -LiteralPath (Join-Path $projectRoot "node_modules"))) {
   Write-Host "首次启动，正在安装本地依赖……" -ForegroundColor Cyan
   npm ci --ignore-scripts --prefer-offline --no-audit --no-fund

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
-import { access, mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -301,6 +301,45 @@ console.log(`本地文件存储：${dataRoot}`);
 
 if (process.env.EXCEL_PARSER_STORAGE_ONLY === "1") {
   await new Promise(() => {});
+}
+
+let existingWebServer = false;
+try {
+  const response = await fetch("http://127.0.0.1:3000/", { signal: AbortSignal.timeout(2000) });
+  existingWebServer = response.ok;
+} catch {
+  existingWebServer = false;
+}
+if (existingWebServer) {
+  console.log("页面服务已经在运行，继续使用现有服务；本地文件存储已连接。");
+  await new Promise((resolve) => {
+    const shutdown = () => server.close(resolve);
+    process.once("SIGINT", shutdown);
+    process.once("SIGTERM", shutdown);
+  });
+  process.exit(0);
+}
+
+const vinextLockPath = path.join(projectRoot, ".vinext", "dev", "lock.json");
+if (await exists(vinextLockPath)) {
+  try {
+    const lock = await readJson(vinextLockPath, null);
+    let processIsAlive = false;
+    if (lock && Number.isInteger(lock.pid) && lock.pid > 0) {
+      try {
+        process.kill(lock.pid, 0);
+        processIsAlive = true;
+      } catch {
+        processIsAlive = false;
+      }
+    }
+    if (lock?.cwd === projectRoot && !processIsAlive) {
+      await unlink(vinextLockPath);
+      console.log(`已清理停止进程留下的启动锁（PID ${lock.pid}）。`);
+    }
+  } catch (error) {
+    console.warn(`检查 Vinext 启动锁失败：${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 const command = process.platform === "win32" ? (process.env.ComSpec ?? "cmd.exe") : "npm";

@@ -97,6 +97,8 @@ export default function ExcelWorkbench() {
   const [selectedCell, setSelectedCell] = useState({ row: 0, column: 0 });
   const [cellSelection, setCellSelection] = useState<CellSelection>({ anchor: { row: 0, column: 0 }, focus: { row: 0, column: 0 } });
   const [savedWorkbooks, setSavedWorkbooks] = useState<SavedWorkbookSummary[]>([]);
+  const [isWorkbookIndexLoading, setIsWorkbookIndexLoading] = useState(true);
+  const [workbookIndexError, setWorkbookIndexError] = useState<string | null>(null);
   const [loadingWorkbookId, setLoadingWorkbookId] = useState<string | null>(null);
   const [workbookBindings, setWorkbookBindings] = useState<WorkbookFieldSetBinding[]>([]);
   const [workbookBindingsLoaded, setWorkbookBindingsLoaded] = useState(false);
@@ -170,8 +172,14 @@ export default function ExcelWorkbench() {
     void loadSavedWorkbooks().then((saved) => {
       if (cancelled) return;
       setSavedWorkbooks(saved);
+      setWorkbookIndexError(null);
     }).catch((error) => {
-      if (!cancelled) setNotice({ kind: "error", text: error instanceof Error ? error.message : "读取本机工作簿失败" });
+      if (cancelled) return;
+      const message = error instanceof Error ? error.message : "读取本机工作簿失败";
+      setWorkbookIndexError(message);
+      setNotice({ kind: "error", text: message });
+    }).finally(() => {
+      if (!cancelled) setIsWorkbookIndexLoading(false);
     });
     return () => { cancelled = true; };
   }, []);
@@ -883,13 +891,15 @@ export default function ExcelWorkbench() {
                   <FileSpreadsheet size={15} /> <span className="sheet-name">{sheet.name}</span><small>{sheet.rowCount} × {sheet.colCount}</small>
                 </button>
               ))}</div>}
-              {savedWorkbooks.length > 0 && <div className="saved-workbooks">
-                <div className="saved-workbooks-label"><span>本机工作簿</span><small>{savedWorkbooks.length} 个</small></div>
-                <div className="saved-workbooks-list">{savedWorkbooks.map((record) => <div key={record.id} className={`saved-workbook-row ${record.id === workbook.id ? "current" : ""} ${loadingWorkbookId === record.id ? "loading" : ""}`}>
+              <div className="saved-workbooks">
+                <div className="saved-workbooks-label"><span>本机工作簿索引</span><small>{isWorkbookIndexLoading ? "读取中…" : `${savedWorkbooks.length} 个`}</small></div>
+                {workbookIndexError ? <div className="saved-workbooks-state error"><AlertCircle size={14} /><span>{workbookIndexError}</span></div>
+                  : savedWorkbooks.length === 0 ? <div className="saved-workbooks-state"><FileSpreadsheet size={14} /><span>{isWorkbookIndexLoading ? "正在读取轻量索引…" : "暂无本机工作簿"}</span></div>
+                    : <div className="saved-workbooks-list">{savedWorkbooks.map((record) => <div key={record.id} className={`saved-workbook-row ${record.id === workbook.id ? "current" : ""} ${loadingWorkbookId === record.id ? "loading" : ""}`}>
                     <button className="saved-workbook-open" disabled={loadingWorkbookId !== null} onClick={() => void openSavedWorkbook(record)}><Save size={13} /><span>{record.name}</span><small>{loadingWorkbookId === record.id ? "加载中…" : record.sheetCount === null ? "点击加载" : `${record.sheetCount} 表`}</small></button>
                     <button className="saved-workbook-delete" disabled={loadingWorkbookId !== null} aria-label={`从本机移除 ${record.name}`} onClick={() => void deleteSavedWorkbook(record)}><X size={12} /></button>
-                  </div>)}</div>
-              </div>}
+                  </div>)}</div>}
+              </div>
               <div className="explorer-foot">
                 <div className="eyebrow">当前字段集</div>
                 {activeFieldSet

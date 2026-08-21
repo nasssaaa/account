@@ -492,8 +492,31 @@ function resolveRangeEndpoint(source: string, sheet: ParsedSheet): CellReference
   throw new Error(`${dynamic[1]}(${columnName}, ...) 没有找到符合条件的${orderLabel}单元格`);
 }
 
-export function resolveList(formula: string, sheet: ParsedSheet): ListValue {
+type SymbolResolver = (name: string) => EvaluatedValue;
+
+export function resolveList(formula: string, sheet: ParsedSheet, resolveSymbol?: SymbolResolver): ListValue {
   const source = formula.trim().replace(/;$/, "").trim();
+
+  const conditional = source.match(/^if\s*\(([\s\S]*)\)$/i);
+  if (conditional) {
+    const args = splitTopLevelArguments(conditional[1]);
+    if (args.length !== 3 || args.some((argument) => !argument)) {
+      throw new Error("if() 需要条件、符合时返回值、不符合时返回值三个参数");
+    }
+    const condition = new NumberExpressionParser(
+      args[0],
+      resolveSymbol ?? ((name) => { throw new Error(`未定义字段：${name}`); }),
+      sheet,
+    ).parseCondition();
+    const selectedBranch = condition ? args[1] : args[2];
+    try {
+      return resolveList(selectedBranch, sheet, resolveSymbol);
+    } catch (error) {
+      const branchName = condition ? "符合条件" : "不符合条件";
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`if() ${branchName}的返回值必须是 List：${message}`);
+    }
+  }
 
   const endpointRange = splitTopLevelRange(source);
   if (endpointRange) {
@@ -547,7 +570,7 @@ export function resolveList(formula: string, sheet: ParsedSheet): ListValue {
       };
     } else {
       try {
-        sourceList = resolveList(args[0], sheet);
+        sourceList = resolveList(args[0], sheet, resolveSymbol);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         throw new Error(`map() 第一个参数需要是目标列或列表公式：${message}`);
@@ -583,11 +606,16 @@ export function resolveList(formula: string, sheet: ParsedSheet): ListValue {
     return { kind: "list", addresses, values };
   }
 
+  if (resolveSymbol && /^[\p{L}_][\p{L}\p{N}_]*$/u.test(source)) {
+    const resolved = resolveSymbol(source);
+    if (resolved.kind !== "list") throw new Error(`${source} 是 Number 字段，List 公式需要返回 List`);
+    return resolved;
+  }
+
   throw new Error("列表公式需要使用 A1:A10、固定单元格与 start/end 的组合、filter(...)、map(...) 或离散单元格列表");
 }
 
 type ExpressionValue = number | ListValue;
-type SymbolResolver = (name: string) => EvaluatedValue;
 
 class NumberExpressionParser {
   private position = 0;
@@ -603,6 +631,10 @@ class NumberExpressionParser {
     this.skipWhitespace();
     if (this.position !== this.source.length) throw new Error(`无法识别：${this.source.slice(this.position)}`);
     return this.requireNumber(result);
+  }
+
+  parseCondition(): boolean {
+    return this.evaluateNumberCondition(this.source);
   }
 
   private parseAdditive(): ExpressionValue {
@@ -901,16 +933,17 @@ export function evaluateFieldSet(fields: FieldDefinition[], sheet: ParsedSheet):
 
     try {
       let value: EvaluatedValue;
+      const resolveDependency: SymbolResolver = (name) => {
+        const dependency = fieldsByName.get(name);
+        if (!dependency) throw new Error(`未定义字段：${name}`);
+        return evaluate(dependency, [...stack, field.name]);
+      };
       if (field.type === "list") {
-        value = resolveList(field.formula, sheet);
+        value = resolveList(field.formula, sheet, resolveDependency);
       } else {
         const parser = new NumberExpressionParser(
           field.formula.replace(/;$/, ""),
-          (name) => {
-            const dependency = fieldsByName.get(name);
-            if (!dependency) throw new Error(`未定义字段：${name}`);
-            return evaluate(dependency, [...stack, field.name]);
-          },
+          resolveDependency,
           sheet,
         );
         value = { kind: "number", value: parser.parse() };

@@ -111,6 +111,42 @@ test("number if validates its condition and argument count", () => {
   assert.match(results.get("missing-branch")?.error ?? "", /需要条件、符合时返回值、不符合时返回值三个参数/);
 });
 
+test("list if returns the selected List field and supports Number field conditions", () => {
+  const fields: FieldDefinition[] = [
+    { id: "income", name: "income", type: "list", formula: "filter(C, row => row.C is number)" },
+    { id: "cost", name: "cost", type: "list", formula: "filter(D, row => row.D is number)" },
+    { id: "mode", name: "mode", type: "number", formula: "1" },
+    { id: "selected", name: "selected", type: "list", formula: "if(mode > 0, income, cost)" },
+  ];
+  const results = evaluateFieldSet(fields, salesSheet);
+  assert.deepEqual(results.get("selected")?.value, results.get("income")?.value);
+});
+
+test("list if supports direct formulas, aggregates, nesting, and lazy branches", () => {
+  const fields: FieldDefinition[] = [
+    { id: "income", name: "income", type: "list", formula: "filter(C, row => row.C is number)" },
+    { id: "cost", name: "cost", type: "list", formula: "filter(D, row => row.D is number)" },
+    { id: "direct", name: "direct", type: "list", formula: "if(C2 > 0, A2:A3, B2:B3)" },
+    { id: "aggregate", name: "aggregate", type: "list", formula: "if(sum(income) > sum(cost), income, cost)" },
+    { id: "nested", name: "nested", type: "list", formula: "if(C2 > 0, if(C3 > 0, income, cost), missingList)" },
+    { id: "lazy-number", name: "lazyNumber", type: "list", formula: "if(C2 > 0, income, 123)" },
+  ];
+  const results = evaluateFieldSet(fields, salesSheet);
+  assert.deepEqual((results.get("direct")?.value as { addresses?: string[] })?.addresses, ["A2", "A3"]);
+  assert.deepEqual(results.get("aggregate")?.value, results.get("income")?.value);
+  assert.deepEqual(results.get("nested")?.value, results.get("income")?.value);
+  assert.deepEqual(results.get("lazy-number")?.value, results.get("income")?.value);
+});
+
+test("list if rejects a selected Number return value", () => {
+  const fields: FieldDefinition[] = [
+    { id: "amount", name: "amount", type: "number", formula: "10" },
+    { id: "invalid", name: "invalid", type: "list", formula: "if(amount > 0, amount, A1:A2)" },
+  ];
+  const results = evaluateFieldSet(fields, salesSheet);
+  assert.match(results.get("invalid")?.error ?? "", /符合条件的返回值必须是 List.*amount 是 Number 字段/);
+});
+
 test("start and end return matched cell values in Number formulas", () => {
   const fields: FieldDefinition[] = [
     { id: "first", name: "first", type: "number", formula: "start(C, row => row.C is number)" },

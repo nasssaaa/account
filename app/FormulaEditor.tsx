@@ -201,7 +201,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
           const ordinalContext = Boolean(activeCall && ["start", "end"].includes(activeCall.name) && activeArgument === 2);
           const conditionContext = Boolean(activeCall && ["start", "end", "filter"].includes(activeCall.name) && activeArgument === 1);
           const mapExpressionContext = Boolean(activeCall?.name === "map" && activeArgument === 1);
-          const numberIfContext = Boolean(activeCall?.name === "if");
+          const ifContext = Boolean(activeCall?.name === "if");
           const columnContext = Boolean(activeCall && ["start", "end", "filter", "map"].includes(activeCall.name) && activeArgument === 0);
           const listArgumentContext = /(?:sum|average|avg|count|min|max)\(\s*[\p{L}\p{N}_]*$/iu.test(prefix);
 
@@ -283,12 +283,16 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               }
               suggestions.push({ label: "value", kind: monaco.languages.CompletionItemKind.Variable, insertText: "value", detail: `当前行 ${targetColumn} 列的值`, range });
             }
-          } else if (numberIfContext) {
-            for (const item of FORMULA_FUNCTIONS.filter((entry) => entry.availableFor.includes("number"))) {
+          } else if (ifContext) {
+            const suggestionType = activeArgument === 0 ? "number" : current.fieldType;
+            for (const item of FORMULA_FUNCTIONS.filter((entry) => entry.availableFor.includes(suggestionType))) {
+              const insertText = item.name === "if" && suggestionType === "list"
+                ? "if(${1:I5} is number, ${2:A1:A10}, ${3:B1:B10})"
+                : item.snippet;
               suggestions.push({
                 label: item.name,
                 kind: monaco.languages.CompletionItemKind.Function,
-                insertText: item.snippet,
+                insertText,
                 insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
                 detail: item.signature,
                 documentation: item.description,
@@ -296,8 +300,8 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
                 range,
               });
             }
-            for (const field of current.fields.filter((item) => item.type === "number")) {
-              suggestions.push({ label: field.name, kind: monaco.languages.CompletionItemKind.Variable, insertText: field.name, detail: `NUMBER · ${field.preview}`, documentation: field.formula, sortText: `0_field_${field.name}`, range });
+            for (const field of current.fields.filter((item) => item.type === suggestionType)) {
+              suggestions.push({ label: field.name, kind: monaco.languages.CompletionItemKind.Variable, insertText: field.name, detail: `${suggestionType.toUpperCase()} · ${field.preview}`, documentation: field.formula, sortText: `0_field_${field.name}`, range });
             }
             if (activeArgument === 0) {
               for (const operator of ["is number", "is not number", "is null", "is not null", "is text", ">", ">=", "<", "<=", "==", "!=", "and", "or", "not"]) {
@@ -310,10 +314,13 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
             }
           } else {
             for (const item of FORMULA_FUNCTIONS.filter((entry) => entry.availableFor.includes(current.fieldType))) {
+              const insertText = item.name === "if" && current.fieldType === "list"
+                ? "if(${1:I5} is number, ${2:A1:A10}, ${3:B1:B10})"
+                : item.snippet;
               suggestions.push({
                 label: item.name,
                 kind: monaco.languages.CompletionItemKind.Function,
-                insertText: item.snippet,
+                insertText,
                 insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
                 detail: item.signature,
                 documentation: `${item.description}\n\n返回：${item.returns}`,
@@ -369,7 +376,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               : item.name === "map"
                 ? [{ label: "column/list", documentation: "目标列或列表公式，例如 C、filter(C, row => row.C is number)" }, { label: "row => expression", documentation: "逐行计算；例如 row => row.C - row.D，支持同行列引用和四则运算" }]
               : item.name === "if"
-                ? [{ label: "condition", documentation: "支持 I5 is number 等类型判断，以及 >、>=、<、<=、==、!=、and、or、not" }, { label: "whenTrue", documentation: "条件成立时返回的 Number" }, { label: "whenFalse", documentation: "条件不成立时返回的 Number" }]
+                ? [{ label: "condition", documentation: "支持 I5 is number 等类型判断，以及 >、>=、<、<=、==、!=、and、or、not" }, { label: "whenTrue", documentation: `条件成立时返回的 ${latestRef.current.fieldType === "list" ? "List" : "Number"}` }, { label: "whenFalse", documentation: `条件不成立时返回的 ${latestRef.current.fieldType === "list" ? "List" : "Number"}` }]
               : [{ label: "list", documentation: "List 类型字段" }];
           return {
             value: { signatures: [{ label: item.signature, documentation: item.description, parameters }], activeSignature: 0, activeParameter },

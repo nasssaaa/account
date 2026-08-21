@@ -40,10 +40,10 @@ test("map help describes row transformation results", () => {
   assert.match(help?.detail ?? "", /row\.C - row\.D/);
 });
 
-test("if help documents Number-only conditional results", () => {
+test("if help documents type-matched conditional results", () => {
   const help = formulaHelpForName("if");
   assert.equal(help?.signature, "if(condition, whenTrue, whenFalse)");
-  assert.equal(help?.returns, "Number");
-  assert.match(help?.detail ?? "", /两个返回分支都必须为 Number/);
-  assert.match(help?.detail ?? "", /I5 is number/);
+  assert.equal(help?.returns, "Number / List");
+  assert.match(help?.detail ?? "", /List 公式最终命中的分支必须是/);
+  assert.match(help?.detail ?? "", /未命中的分支不会计算/);
 });

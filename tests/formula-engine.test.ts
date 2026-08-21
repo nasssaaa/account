@@ -147,6 +147,43 @@ test("list if rejects a selected Number return value", () => {
   assert.match(results.get("invalid")?.error ?? "", /符合条件的返回值必须是 List.*amount 是 Number 字段/);
 });
 
+test("list literals support empty lists, cells, ranges, nesting, and list formulas", () => {
+  assert.deepEqual(resolveList("[]", salesSheet), { kind: "list", addresses: [], values: [] });
+
+  const literal = resolveList("[A2:A3, [C2, C3], filter(D, row => row.D > 100000)]", salesSheet);
+  assert.deepEqual(literal.addresses, ["A2", "A3", "C2", "C3", "D4", "D6", "D8"]);
+  assert.deepEqual(literal.values, ["华东区", "华南区", 128400, 96800, 110900, 129800, 158700]);
+
+  const mapped = resolveList("map([C2, C3], row => row.C - row.D)", salesSheet);
+  assert.deepEqual(mapped.addresses, ["C2", "C3"]);
+  assert.deepEqual(mapped.values, [34200, 24300]);
+});
+
+test("list literals combine List fields and can be aggregated by Number formulas", () => {
+  const fields: FieldDefinition[] = [
+    { id: "income", name: "income", type: "list", formula: "filter(C, row => row.C is number)" },
+    { id: "cost", name: "cost", type: "list", formula: "filter(D, row => row.D is number)" },
+    { id: "combined", name: "combined", type: "list", formula: "[income, cost]" },
+    { id: "total", name: "total", type: "number", formula: "sum([income, cost])" },
+    { id: "empty-total", name: "emptyTotal", type: "number", formula: "sum([])" },
+    { id: "conditional", name: "conditional", type: "list", formula: "if(C2 > 0, [A2, A3], [B2, B3])" },
+    { id: "empty", name: "empty", type: "list", formula: "if(C2 < 0, income, [])" },
+  ];
+  const results = evaluateFieldSet(fields, salesSheet);
+  const combined = results.get("combined")?.value;
+  assert.equal(combined?.kind, "list");
+  assert.equal(combined?.kind === "list" ? combined.addresses.length : -1, 14);
+  assert.deepEqual(results.get("total")?.value, { kind: "number", value: 1674300 });
+  assert.deepEqual(results.get("empty-total")?.value, { kind: "number", value: 0 });
+  assert.deepEqual(results.get("conditional")?.value, { kind: "list", addresses: ["A2", "A3"], values: ["华东区", "华南区"] });
+  assert.deepEqual(results.get("empty")?.value, { kind: "list", addresses: [], values: [] });
+});
+
+test("list literals reject empty items and non-cell scalar values", () => {
+  assert.throws(() => resolveList("[A1,,B1]", salesSheet), /第 2 项不能为空/);
+  assert.throws(() => resolveList("[123]", salesSheet), /第 1 项必须是单元格或 List/);
+});
+
 test("start and end return matched cell values in Number formulas", () => {
   const fields: FieldDefinition[] = [
     { id: "first", name: "first", type: "number", formula: "start(C, row => row.C is number)" },

@@ -406,7 +406,8 @@ interface CellReference { row: number; column: number; }
 function splitTopLevelArguments(source: string): string[] {
   const argumentsList: string[] = [];
   let start = 0;
-  let depth = 0;
+  let roundDepth = 0;
+  let squareDepth = 0;
   let quote: "'" | '"' | null = null;
   for (let index = 0; index < source.length; index += 1) {
     const character = source[index];
@@ -415,15 +416,45 @@ function splitTopLevelArguments(source: string): string[] {
       continue;
     }
     if (character === "'" || character === '"') quote = character;
-    else if (character === "(") depth += 1;
-    else if (character === ")") depth = Math.max(0, depth - 1);
-    else if (character === "," && depth === 0) {
+    else if (character === "(") roundDepth += 1;
+    else if (character === ")") roundDepth = Math.max(0, roundDepth - 1);
+    else if (character === "[") squareDepth += 1;
+    else if (character === "]") squareDepth = Math.max(0, squareDepth - 1);
+    else if (character === "," && roundDepth === 0 && squareDepth === 0) {
       argumentsList.push(source.slice(start, index).trim());
       start = index + 1;
     }
   }
   argumentsList.push(source.slice(start).trim());
   return argumentsList;
+}
+
+function unwrapListLiteral(source: string): string | null {
+  if (!source.startsWith("[")) return null;
+  let depth = 0;
+  let quote: "'" | '"' | null = null;
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index];
+    if (quote) {
+      if (character === quote && source[index - 1] !== "\\") quote = null;
+      continue;
+    }
+    if (character === "'" || character === '"') {
+      quote = character;
+      continue;
+    }
+    if (character === "[") depth += 1;
+    else if (character === "]") {
+      depth -= 1;
+      if (depth < 0) throw new Error(`列表字面量多余右方括号 ]：${source}`);
+      if (depth === 0) {
+        if (index !== source.length - 1) throw new Error(`列表字面量右方括号 ] 后存在无法识别内容：${source.slice(index + 1)}`);
+        return source.slice(1, -1);
+      }
+    }
+  }
+  if (quote) throw new Error("列表字面量中的字符串缺少结束引号");
+  throw new Error("列表字面量缺少右方括号 ]");
 }
 
 function splitTopLevelRange(source: string): [string, string] | null {
@@ -516,6 +547,36 @@ export function resolveList(formula: string, sheet: ParsedSheet, resolveSymbol?:
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(`if() ${branchName}的返回值必须是 List：${message}`);
     }
+  }
+
+  const literalBody = unwrapListLiteral(source);
+  if (literalBody !== null) {
+    if (!literalBody.trim()) return { kind: "list", addresses: [], values: [] };
+    const items = splitTopLevelArguments(literalBody);
+    const addresses: string[] = [];
+    const values: CellPrimitive[] = [];
+    for (let index = 0; index < items.length; index += 1) {
+      const item = items[index];
+      if (!item) throw new Error(`列表字面量第 ${index + 1} 项不能为空`);
+      const cell = item.match(/^([A-Z]+)(\d+)$/i);
+      if (cell) {
+        const address = item.toUpperCase();
+        const row = Number(cell[2]) - 1;
+        if (row < 0) throw new Error(`列表字面量中的单元格行号必须从 1 开始：${item}`);
+        addresses.push(address);
+        values.push(valueAt(sheet, row, columnToIndex(cell[1])));
+        continue;
+      }
+      try {
+        const list = resolveList(item, sheet, resolveSymbol);
+        addresses.push(...list.addresses);
+        values.push(...list.values);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`列表字面量第 ${index + 1} 项必须是单元格或 List：${message}`);
+      }
+    }
+    return { kind: "list", addresses, values };
   }
 
   const endpointRange = splitTopLevelRange(source);
@@ -612,7 +673,7 @@ export function resolveList(formula: string, sheet: ParsedSheet, resolveSymbol?:
     return resolved;
   }
 
-  throw new Error("列表公式需要使用 A1:A10、固定单元格与 start/end 的组合、filter(...)、map(...) 或离散单元格列表");
+  throw new Error("列表公式需要使用 []、[A1, A3]、A1:A10、固定单元格与 start/end 的组合、filter(...)、map(...) 或 List 字段");
 }
 
 type ExpressionValue = number | ListValue;
@@ -688,6 +749,10 @@ class NumberExpressionParser {
       if (this.source[this.position] !== ")") throw new Error("缺少右括号 )");
       this.position += 1;
       return value;
+    }
+
+    if (this.source[this.position] === "[") {
+      return resolveList(this.readListLiteralSource(), this.sheet, this.resolveSymbol);
     }
 
     const rest = this.source.slice(this.position);
@@ -871,10 +936,37 @@ class NumberExpressionParser {
     return new NumberExpressionParser(operand, this.resolveSymbol, this.sheet).parse();
   }
 
+  private readListLiteralSource(): string {
+    const start = this.position;
+    let depth = 0;
+    let quote: "'" | '"' | null = null;
+    for (let index = start; index < this.source.length; index += 1) {
+      const character = this.source[index];
+      if (quote) {
+        if (character === quote && this.source[index - 1] !== "\\") quote = null;
+        continue;
+      }
+      if (character === "'" || character === '"') {
+        quote = character;
+        continue;
+      }
+      if (character === "[") depth += 1;
+      else if (character === "]") {
+        depth -= 1;
+        if (depth === 0) {
+          this.position = index + 1;
+          return this.source.slice(start, this.position);
+        }
+      }
+    }
+    throw new Error("列表字面量缺少右方括号 ]");
+  }
+
   private readFunctionArgumentSources(name: string): string[] {
     const args: string[] = [];
     let start = this.position;
     let depth = 0;
+    let squareDepth = 0;
     let quote: "'" | '"' | null = null;
     for (let index = this.position; index < this.source.length; index += 1) {
       const character = this.source[index];
@@ -886,16 +978,19 @@ class NumberExpressionParser {
         quote = character;
         continue;
       }
-      if (character === "(") depth += 1;
+      if (character === "[") squareDepth += 1;
+      else if (character === "]") squareDepth = Math.max(0, squareDepth - 1);
+      else if (character === "(") depth += 1;
       else if (character === ")") {
         if (depth > 0) {
           depth -= 1;
           continue;
         }
+        if (squareDepth > 0) continue;
         args.push(this.source.slice(start, index).trim());
         this.position = index + 1;
         return args;
-      } else if (character === "," && depth === 0) {
+      } else if (character === "," && depth === 0 && squareDepth === 0) {
         args.push(this.source.slice(start, index).trim());
         start = index + 1;
       }

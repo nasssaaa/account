@@ -10,6 +10,18 @@ test("syntax diagnostics reports an unclosed function at the opening bracket", (
   assert.equal(diagnostic.end, 4);
 });
 
+test("syntax diagnostics validates list literal square brackets", () => {
+  const [missing] = syntaxDiagnostics("[A1, A2");
+  assert.equal(missing.message, "缺少右方括号 ]");
+  assert.equal(missing.start, 0);
+
+  const [extra] = syntaxDiagnostics("[A1]]");
+  assert.equal(extra.message, "多余的右方括号 ]");
+
+  const [mismatch] = syntaxDiagnostics("if(true, [A1), [])");
+  assert.equal(mismatch.message, "括号不匹配，应使用 ]");
+});
+
 test("engine errors highlight the field that caused the problem", () => {
   const formula = "sum(income) - missingCost";
   const diagnostic = diagnosticFromError(formula, "未定义字段：missingCost");

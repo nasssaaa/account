@@ -55,7 +55,8 @@ function formulaTargetColumn(source: string, fallback: string): string {
 function splitActiveArguments(source: string): string[] {
   const args: string[] = [];
   let start = 0;
-  let depth = 0;
+  let roundDepth = 0;
+  let squareDepth = 0;
   let quote: "'" | '"' | null = null;
   for (let index = 0; index < source.length; index += 1) {
     const character = source[index];
@@ -64,9 +65,11 @@ function splitActiveArguments(source: string): string[] {
       continue;
     }
     if (character === "'" || character === '"') quote = character;
-    else if (character === "(") depth += 1;
-    else if (character === ")") depth = Math.max(0, depth - 1);
-    else if (character === "," && depth === 0) {
+    else if (character === "(") roundDepth += 1;
+    else if (character === ")") roundDepth = Math.max(0, roundDepth - 1);
+    else if (character === "[") squareDepth += 1;
+    else if (character === "]") squareDepth = Math.max(0, squareDepth - 1);
+    else if (character === "," && roundDepth === 0 && squareDepth === 0) {
       args.push(source.slice(start, index));
       start = index + 1;
     }
@@ -141,9 +144,9 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
       if (!monaco.languages.getLanguages().some((language) => language.id === "excel-formula")) {
         monaco.languages.register({ id: "excel-formula" });
         monaco.languages.setLanguageConfiguration("excel-formula", {
-          brackets: [["(", ")"]],
-          autoClosingPairs: [{ open: "(", close: ")" }, { open: '"', close: '"' }, { open: "'", close: "'" }],
-          surroundingPairs: [{ open: "(", close: ")" }, { open: '"', close: '"' }, { open: "'", close: "'" }],
+          brackets: [["(", ")"], ["[", "]"]],
+          autoClosingPairs: [{ open: "(", close: ")" }, { open: "[", close: "]" }, { open: '"', close: '"' }, { open: "'", close: "'" }],
+          surroundingPairs: [{ open: "(", close: ")" }, { open: "[", close: "]" }, { open: '"', close: '"' }, { open: "'", close: "'" }],
         });
         const language: MonacoLanguages.IMonarchLanguage = {
           ignoreCase: true,
@@ -159,7 +162,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               [/-?\d+(?:\.\d+)?/, "number"],
               [/"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/, "string"],
               [/[+\-*/=<>!]+/, "operator"],
-              [/[():,;]/, "delimiter"],
+              [/[()[\]:,;]/, "delimiter"],
               [/\s+/, "white"],
             ],
           },
@@ -188,11 +191,12 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
       }
 
       disposables.push(monaco.languages.registerCompletionItemProvider("excel-formula", {
-        triggerCharacters: ["(", ",", ":", ".", " "],
+        triggerCharacters: ["(", "[", ",", ":", ".", " "],
         provideCompletionItems(model, position) {
           const current = latestRef.current;
           const offset = model.getOffsetAt(position);
           const prefix = model.getValue().slice(0, offset);
+          const listLiteralSnippet = prefix.endsWith("[") && model.getValue().slice(offset, offset + 1) === "]" ? "${1}" : "[${1}]";
           const word = model.getWordUntilPosition(position);
           const range = new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn);
           const suggestions: MonacoLanguages.CompletionItem[] = [];
@@ -303,6 +307,9 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
             for (const field of current.fields.filter((item) => item.type === suggestionType)) {
               suggestions.push({ label: field.name, kind: monaco.languages.CompletionItemKind.Variable, insertText: field.name, detail: `${suggestionType.toUpperCase()} · ${field.preview}`, documentation: field.formula, sortText: `0_field_${field.name}`, range });
             }
+            if (suggestionType === "list") {
+              suggestions.push({ label: "[]", kind: monaco.languages.CompletionItemKind.Snippet, insertText: listLiteralSnippet, insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet, detail: "List 字面量，可组合单元格、范围和 List 字段；留空即为空列表", sortText: "0_list_literal", range });
+            }
             if (activeArgument === 0) {
               for (const operator of ["is number", "is not number", "is null", "is not null", "is text", ">", ">=", "<", "<=", "==", "!=", "and", "or", "not"]) {
                 suggestions.push({ label: operator, kind: monaco.languages.CompletionItemKind.Operator, insertText: operator, detail: "if() 条件运算符", sortText: `2_operator_${operator}`, range });
@@ -337,6 +344,9 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               : current.fieldType === "number" ? current.fields : [];
             for (const field of fieldCandidates) {
               suggestions.push({ label: field.name, kind: monaco.languages.CompletionItemKind.Variable, insertText: field.name, detail: `${field.type.toUpperCase()} · ${field.preview}`, documentation: field.formula, sortText: `1_${field.name}`, filterText: listArgumentContext ? `list ${field.name}` : field.name, range });
+            }
+            if (current.fieldType === "list" || listArgumentContext) {
+              suggestions.push({ label: "[]", kind: monaco.languages.CompletionItemKind.Snippet, insertText: listLiteralSnippet, insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet, detail: "List 字面量，可组合单元格、范围和 List 字段；[] 表示空列表", sortText: "0_list_literal", range });
             }
           }
           return { suggestions };

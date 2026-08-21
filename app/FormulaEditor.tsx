@@ -4,7 +4,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import type { editor as MonacoEditor, languages as MonacoLanguages } from "monaco-editor";
 import type { FieldType } from "./domain";
 import {
-  FORMULA_CONDITIONS, FORMULA_FUNCTIONS, formulaHelpForName,
+  FORMULA_CONDITIONS, FORMULA_CONDITION_OPERATORS, FORMULA_FUNCTIONS, formulaHelpForName,
   type FormulaEditorDiagnostic, type FormulaHelp,
 } from "./formula-language";
 
@@ -40,6 +40,54 @@ function fieldHelp(field: FormulaFieldSuggestion): FormulaHelp {
     detail: field.preview,
     returns: field.type === "list" ? "List" : "Number",
   };
+}
+
+interface ActiveFormulaCall { name: string; args: string[]; }
+
+function splitActiveArguments(source: string): string[] {
+  const args: string[] = [];
+  let start = 0;
+  let depth = 0;
+  let quote: "'" | '"' | null = null;
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index];
+    if (quote) {
+      if (character === quote && source[index - 1] !== "\\") quote = null;
+      continue;
+    }
+    if (character === "'" || character === '"') quote = character;
+    else if (character === "(") depth += 1;
+    else if (character === ")") depth = Math.max(0, depth - 1);
+    else if (character === "," && depth === 0) {
+      args.push(source.slice(start, index));
+      start = index + 1;
+    }
+  }
+  args.push(source.slice(start));
+  return args;
+}
+
+function activeFormulaCall(prefix: string): ActiveFormulaCall | null {
+  const stack: Array<{ index: number; name?: string }> = [];
+  let quote: "'" | '"' | null = null;
+  for (let index = 0; index < prefix.length; index += 1) {
+    const character = prefix[index];
+    if (quote) {
+      if (character === quote && prefix[index - 1] !== "\\") quote = null;
+      continue;
+    }
+    if (character === "'" || character === '"') {
+      quote = character;
+      continue;
+    }
+    if (character === "(") {
+      const name = prefix.slice(0, index).match(/([\p{L}_][\p{L}\p{N}_]*)\s*$/u)?.[1]?.toLowerCase();
+      stack.push({ index, name });
+    } else if (character === ")") stack.pop();
+  }
+  const knownNames = new Set(FORMULA_FUNCTIONS.map((item) => item.name));
+  const active = [...stack].reverse().find((item) => item.name && knownNames.has(item.name));
+  return active?.name ? { name: active.name, args: splitActiveArguments(prefix.slice(active.index + 1)) } : null;
 }
 
 const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(function FormulaEditor(props, forwardedRef) {
@@ -97,7 +145,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               [/[A-Z]+\d+/, "variable.cell"],
               [/[A-Z]+(?=\s*:\s*[A-Z]+)/, "variable.column"],
               [/[\p{L}_][\p{L}\p{N}_]*(?=\s*\()/u, { cases: { "@functions": "keyword.function", "@default": "identifier" } }],
-              [/\b(value|is|not|null|number|text|string|object|if)\b/i, "keyword"],
+              [/\b(value|is|not|and|or|null|number|text|string|object|if)\b/i, "keyword"],
               [/[\p{L}_][\p{L}\p{N}_]*/u, "variable.field"],
               [/-?\d+(?:\.\d+)?/, "number"],
               [/"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/, "string"],
@@ -131,7 +179,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
       }
 
       disposables.push(monaco.languages.registerCompletionItemProvider("excel-formula", {
-        triggerCharacters: ["(", ",", ":"],
+        triggerCharacters: ["(", ",", ":", " "],
         provideCompletionItems(model, position) {
           const current = latestRef.current;
           const offset = model.getOffsetAt(position);
@@ -139,10 +187,11 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
           const word = model.getWordUntilPosition(position);
           const range = new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn);
           const suggestions: MonacoLanguages.CompletionItem[] = [];
-          const ordinalContext = /(?:start|end)\([^,)]*,[^,)]*,\s*\d*$/i.test(prefix);
-          const conditionContext = /(?:start|end)\([^,)]*,\s*[^,)]*$/i.test(prefix)
-            || /filter\([^,)]*,\s*[^)]*$/i.test(prefix);
-          const columnContext = /(?:start|end)\(\s*[A-Z]*$/i.test(prefix);
+          const activeCall = activeFormulaCall(prefix);
+          const activeArgument = activeCall ? activeCall.args.length - 1 : -1;
+          const ordinalContext = Boolean(activeCall && ["start", "end"].includes(activeCall.name) && activeArgument === 2);
+          const conditionContext = Boolean(activeCall && ["start", "end", "filter"].includes(activeCall.name) && activeArgument === 1);
+          const columnContext = Boolean(activeCall && ["start", "end", "filter"].includes(activeCall.name) && activeArgument === 0);
           const listArgumentContext = /(?:sum|average|avg|count|min|max)\(\s*[\p{L}\p{N}_]*$/iu.test(prefix);
 
           if (ordinalContext) {
@@ -152,6 +201,9 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
           } else if (conditionContext) {
             for (const condition of FORMULA_CONDITIONS) {
               suggestions.push({ label: condition.label, kind: monaco.languages.CompletionItemKind.Keyword, insertText: condition.label, detail: condition.description, range });
+            }
+            for (const operator of FORMULA_CONDITION_OPERATORS) {
+              suggestions.push({ label: operator.label, kind: monaco.languages.CompletionItemKind.Operator, insertText: operator.label, detail: operator.description, sortText: `0_${operator.label}`, range });
             }
           } else if (columnContext) {
             for (const column of current.columns) {
@@ -207,12 +259,12 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
         signatureHelpTriggerCharacters: ["(", ","],
         provideSignatureHelp(model, position) {
           const prefix = model.getValue().slice(0, model.getOffsetAt(position));
-          const match = prefix.match(/([\p{L}_][\p{L}\p{N}_]*)\([^()]*$/u);
-          const item = match ? FORMULA_FUNCTIONS.find((entry) => entry.name === match[1].toLowerCase()) : undefined;
+          const activeCall = activeFormulaCall(prefix);
+          const item = activeCall ? FORMULA_FUNCTIONS.find((entry) => entry.name === activeCall.name) : undefined;
           if (!item) return null;
-          const activeParameter = Math.min(2, (prefix.slice(prefix.lastIndexOf("(") + 1).match(/,/g) ?? []).length);
+          const activeParameter = Math.min(2, (activeCall?.args.length ?? 1) - 1);
           const parameters = item.name === "start" || item.name === "end"
-            ? [{ label: "column", documentation: "目标列，例如 C" }, { label: "condition", documentation: "匹配条件，例如 value is number" }, { label: "index = 1", documentation: item.name === "start" ? "从上往下第几个匹配项，必须是正整数" : "从下往上倒数第几个匹配项，必须是正整数" }]
+            ? [{ label: "column", documentation: "目标列，例如 C" }, { label: "condition", documentation: "支持 and、or、not 和括号，例如 value is number and value > 0" }, { label: "index = 1", documentation: item.name === "start" ? "从上往下第几个匹配项，必须是正整数" : "从下往上倒数第几个匹配项，必须是正整数" }]
             : item.name === "filter"
               ? [{ label: "column:column", documentation: "列范围，例如 C:C" }, { label: "condition", documentation: "筛选条件" }]
               : [{ label: "list", documentation: "List 类型字段" }];

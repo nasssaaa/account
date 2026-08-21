@@ -904,7 +904,7 @@ export default function ExcelWorkbench() {
             <>
               <div className="panel-heading"><span>公式参考</span><FunctionSquare size={15} /></div>
               <div className="formula-reference">
-                <section><span className="type-pill list">LIST</span><strong>动态列表</strong><code>start(C, value is number, 2):end(C, value is number, 2)</code><small>第三个参数指定正数第几个或倒数第几个；省略时为 1</small></section>
+                <section><span className="type-pill list">LIST</span><strong>动态列表</strong><code>start(C, value is number and value &gt; 0, 2):end(C, value is number and value &gt; 0, 2)</code><small>条件支持 and、or、not 和括号；第三个参数指定第几个匹配项</small></section>
                 <section><span className="type-pill list">LIST</span><strong>固定区域</strong><code>A1:A10</code><small>也支持离散列表 (A1,A3,C5)</small></section>
                 <section><span className="type-pill number">NUMBER</span><strong>列表聚合</strong><code>sum(income) - sum(cost)</code><small>支持 sum、average、count、min、max</small></section>
                 <section><span className="type-pill number">NUMBER</span><strong>字段运算</strong><code>revenue * rate + adjustment</code><small>Number 字段之间支持 + - * / 和括号</small></section>
@@ -1100,7 +1100,7 @@ export default function ExcelWorkbench() {
                 <strong>{draft.type === "list" ? "创建单元格列表" : "计算数值结果"}</strong>
                 <p>{draft.type === "list" ? "输入函数、列名或单元格地址时会自动提示。start/end 的第三个正整数参数指定正数或倒数第几个匹配项。" : "输入函数或字段名时会自动补全。List 字段需要先用聚合函数转换为 Number。"}</p>
                 <div className="formula-help-functions">{FORMULA_FUNCTIONS.filter((item) => item.availableFor.includes(draft.type)).map((item) => <button key={item.name} onClick={() => setFormulaContextHelp(item)}><code>{item.name}()</code><span>{item.description}</span></button>)}</div>
-                {draft.type === "list" && <div className="condition-hints"><small>可用条件</small>{FORMULA_CONDITIONS.slice(0, 4).map((condition) => <code key={condition.label}>{condition.label}</code>)}</div>}
+                {draft.type === "list" && <div className="condition-hints"><small>可用条件</small>{FORMULA_CONDITIONS.slice(0, 4).map((condition) => <code key={condition.label}>{condition.label}</code>)}<code>and / or / not</code></div>}
               </>}
             </aside>
           </div>

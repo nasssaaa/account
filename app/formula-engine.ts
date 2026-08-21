@@ -32,24 +32,104 @@ function valueAt(sheet: ParsedSheet, row: number, column: number): CellPrimitive
 }
 
 function normalizeCondition(condition: string): string {
-  return condition
-    .trim()
-    .replace(/^if\s*\((.*)\)$/i, "$1")
-    .replace(/object\s+is\s+not\s+null/gi, "value != null")
-    .replace(/object\s+is\s+null/gi, "value == null")
-    .replace(/value\s+is\s+not\s+null/gi, "value != null")
-    .replace(/value\s+is\s+null/gi, "value == null");
+  const trimmed = condition.trim();
+  const legacyWrapper = trimmed.match(/^if\s*\(([\s\S]*)\)$/i);
+  return (legacyWrapper?.[1] ?? trimmed).trim();
 }
 
-function matchesCondition(value: CellPrimitive, source: string): boolean {
-  const condition = normalizeCondition(source);
-  if (/^value\s*!=\s*null$/i.test(condition)) return value !== null && value !== "";
-  if (/^value\s*==\s*null$/i.test(condition)) return value === null || value === "";
-  if (/^value\s+is\s+number$/i.test(condition)) return typeof value === "number" && Number.isFinite(value);
-  if (/^value\s+is\s+(text|string)$/i.test(condition)) return typeof value === "string" && value.length > 0;
+type ConditionPredicate = (value: CellPrimitive) => boolean;
+
+function isConditionWordCharacter(character: string | undefined): boolean {
+  return Boolean(character && /[\p{L}\p{N}_]/u.test(character));
+}
+
+function splitTopLevelLogical(source: string, keyword: "and" | "or"): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  let depth = 0;
+  let quote: "'" | '"' | null = null;
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index];
+    if (quote) {
+      if (character === quote && source[index - 1] !== "\\") quote = null;
+      continue;
+    }
+    if (character === "'" || character === '"') {
+      quote = character;
+      continue;
+    }
+    if (character === "(") {
+      depth += 1;
+      continue;
+    }
+    if (character === ")") {
+      depth -= 1;
+      if (depth < 0) throw new Error(`条件表达式括号不完整：${source}`);
+      continue;
+    }
+    if (
+      depth === 0
+      && source.slice(index, index + keyword.length).toLowerCase() === keyword
+      && !isConditionWordCharacter(source[index - 1])
+      && !isConditionWordCharacter(source[index + keyword.length])
+    ) {
+      const part = source.slice(start, index).trim();
+      if (!part) throw new Error(`${keyword} 左侧缺少条件`);
+      parts.push(part);
+      start = index + keyword.length;
+      index += keyword.length - 1;
+    }
+  }
+  if (quote || depth !== 0) throw new Error(`条件表达式括号或引号不完整：${source}`);
+  if (parts.length === 0) return [source.trim()];
+  const last = source.slice(start).trim();
+  if (!last) throw new Error(`${keyword} 右侧缺少条件`);
+  parts.push(last);
+  return parts;
+}
+
+function unwrapConditionParentheses(source: string): string {
+  let expression = source.trim();
+  while (expression.startsWith("(")) {
+    let depth = 0;
+    let quote: "'" | '"' | null = null;
+    let closingIndex = -1;
+    for (let index = 0; index < expression.length; index += 1) {
+      const character = expression[index];
+      if (quote) {
+        if (character === quote && expression[index - 1] !== "\\") quote = null;
+        continue;
+      }
+      if (character === "'" || character === '"') quote = character;
+      else if (character === "(") depth += 1;
+      else if (character === ")") {
+        depth -= 1;
+        if (depth < 0) throw new Error(`条件表达式括号不完整：${source}`);
+        if (depth === 0) {
+          closingIndex = index;
+          break;
+        }
+      }
+    }
+    if (closingIndex < 0) throw new Error(`条件表达式缺少右括号：${source}`);
+    if (closingIndex !== expression.length - 1) break;
+    expression = expression.slice(1, -1).trim();
+  }
+  return expression;
+}
+
+function compileAtomicCondition(condition: string): ConditionPredicate {
+  if (/^(?:value\s*!=\s*null|(?:value|object)\s+is\s+not\s+null)$/i.test(condition)) {
+    return (value) => value !== null && value !== "";
+  }
+  if (/^(?:value\s*==\s*null|(?:value|object)\s+is\s+null)$/i.test(condition)) {
+    return (value) => value === null || value === "";
+  }
+  if (/^value\s+is\s+number$/i.test(condition)) return (value) => typeof value === "number" && Number.isFinite(value);
+  if (/^value\s+is\s+(text|string)$/i.test(condition)) return (value) => typeof value === "string" && value.length > 0;
 
   const comparison = condition.match(/^value\s*(>=|<=|!=|==|>|<)\s*(.+)$/i);
-  if (!comparison) throw new Error(`暂不支持的条件：${source}`);
+  if (!comparison) throw new Error(`暂不支持的条件：${condition}`);
 
   const [, operator, rawRight] = comparison;
   let right: string | number | boolean;
@@ -62,15 +142,48 @@ function matchesCondition(value: CellPrimitive, source: string): boolean {
     right = quoted[1] ?? quoted[2];
   }
 
-  switch (operator) {
-    case "==": return value === right;
-    case "!=": return value !== right;
-    case ">": return typeof value === typeof right && value! > right!;
-    case ">=": return typeof value === typeof right && value! >= right!;
-    case "<": return typeof value === typeof right && value! < right!;
-    case "<=": return typeof value === typeof right && value! <= right!;
-    default: return false;
+  return (value) => {
+    switch (operator) {
+      case "==": return value === right;
+      case "!=": return value !== right;
+      case ">": return typeof value === typeof right && value! > right!;
+      case ">=": return typeof value === typeof right && value! >= right!;
+      case "<": return typeof value === typeof right && value! < right!;
+      case "<=": return typeof value === typeof right && value! <= right!;
+      default: return false;
+    }
+  };
+}
+
+function compileConditionExpression(source: string): ConditionPredicate {
+  const expression = unwrapConditionParentheses(source);
+  if (!expression) throw new Error("条件表达式不能为空");
+
+  const alternatives = splitTopLevelLogical(expression, "or");
+  if (alternatives.length > 1) {
+    const predicates = alternatives.map(compileConditionExpression);
+    return (value) => predicates.map((predicate) => predicate(value)).some(Boolean);
   }
+
+  const requirements = splitTopLevelLogical(expression, "and");
+  if (requirements.length > 1) {
+    const predicates = requirements.map(compileConditionExpression);
+    return (value) => predicates.map((predicate) => predicate(value)).every(Boolean);
+  }
+
+  const negation = expression.match(/^not\b/i);
+  if (negation) {
+    const remainder = expression.slice(negation[0].length).trim();
+    if (!remainder) throw new Error("not 后面缺少条件");
+    const predicate = compileConditionExpression(remainder);
+    return (value) => !predicate(value);
+  }
+
+  return compileAtomicCondition(expression);
+}
+
+function compileCondition(source: string): ConditionPredicate {
+  return compileConditionExpression(normalizeCondition(source));
 }
 
 function makeRange(
@@ -163,15 +276,16 @@ function resolveRangeEndpoint(source: string, sheet: ParsedSheet): CellReference
     throw new Error(`${dynamic[1]}() 的第三个参数必须是大于 0 的整数`);
   }
   const ordinal = Number(ordinalSource);
+  const matchesCondition = compileCondition(args[1]);
   let matchedCount = 0;
 
   if (direction === "start") {
     for (let row = 0; row < sheet.rowCount; row += 1) {
-      if (matchesCondition(valueAt(sheet, row, column), args[1]) && ++matchedCount === ordinal) return { row, column };
+      if (matchesCondition(valueAt(sheet, row, column)) && ++matchedCount === ordinal) return { row, column };
     }
   } else {
     for (let row = sheet.rowCount - 1; row >= 0; row -= 1) {
-      if (matchesCondition(valueAt(sheet, row, column), args[1]) && ++matchedCount === ordinal) return { row, column };
+      if (matchesCondition(valueAt(sheet, row, column)) && ++matchedCount === ordinal) return { row, column };
     }
   }
   const orderLabel = direction === "start" ? `第 ${ordinal} 个` : `倒数第 ${ordinal} 个`;
@@ -192,11 +306,12 @@ export function resolveList(formula: string, sheet: ParsedSheet): ListValue {
   if (filtered) {
     const column = columnToIndex(filtered[1]);
     if (column >= sheet.colCount) throw new Error(`工作表中不存在 ${filtered[1].toUpperCase()} 列`);
+    const matchesCondition = compileCondition(filtered[2]);
     const addresses: string[] = [];
     const values: CellPrimitive[] = [];
     for (let row = 0; row < sheet.rowCount; row += 1) {
       const value = valueAt(sheet, row, column);
-      if (matchesCondition(value, filtered[2])) {
+      if (matchesCondition(value)) {
         addresses.push(`${indexToColumn(column)}${row + 1}`);
         values.push(value);
       }

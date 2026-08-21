@@ -35,6 +35,36 @@ test("accepts the original legacy non-null condition wording", () => {
   assert.equal(list.addresses.at(-1), "A8");
 });
 
+test("start and end support multiple conditions joined by and", () => {
+  const list = resolveList(
+    "start(C, value is number and value >= 150000):end(C, value is number and value < 150000)",
+    salesSheet,
+  );
+  assert.deepEqual(list.addresses, ["C4", "C5", "C6", "C7"]);
+});
+
+test("filter supports or, not, grouping, and logical precedence", () => {
+  const alternatives = resolveList('filter(A:A, value == "华东区" or value == "西南区")', salesSheet);
+  assert.deepEqual(alternatives.addresses, ["A2", "A5", "A6"]);
+
+  const negatedGroup = resolveList('filter(A:A, not (value == "区域" or value == "华东区"))', salesSheet);
+  assert.deepEqual(negatedGroup.addresses, ["A3", "A4", "A5", "A7", "A8"]);
+
+  const precedence = resolveList("filter(C:C, value < 100000 or value > 200000 and value is number)", salesSheet);
+  assert.deepEqual(precedence.addresses, ["C3", "C5", "C8"]);
+});
+
+test("logical conditions validate every branch and report incomplete expressions", () => {
+  assert.throws(
+    () => resolveList("start(C, value is number or unsupported):end(C, value is number)", salesSheet),
+    /暂不支持的条件：unsupported/,
+  );
+  assert.throws(
+    () => resolveList("start(C, value is number and):end(C, value is number)", salesSheet),
+    /and 右侧缺少条件/,
+  );
+});
+
 test("treats start and end as cell endpoints in mixed ranges", () => {
   const list = resolveList("F2:end(C, value is number)", salesSheet);
   assert.equal(list.addresses[0], "C2");

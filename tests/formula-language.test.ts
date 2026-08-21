@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { diagnosticFromError, formulaHelpForName, syntaxDiagnostics } from "../app/formula-language";
+import { diagnosticFromError, FORMULA_FUNCTIONS, formulaHelpForName, syntaxDiagnostics } from "../app/formula-language";
 
 test("syntax diagnostics reports an unclosed function at the opening bracket", () => {
   const formula = "sum(income";
@@ -18,6 +18,13 @@ test("engine errors highlight the field that caused the problem", () => {
 
 test("formula help is case insensitive", () => {
   assert.equal(formulaHelpForName("AVERAGE")?.returns, "Number");
+});
+
+test("formula snippets do not create linked multi-cursor placeholders", () => {
+  for (const item of FORMULA_FUNCTIONS) {
+    const placeholderIds = [...item.snippet.matchAll(/\$\{(\d+):/g)].map((match) => match[1]);
+    assert.equal(new Set(placeholderIds).size, placeholderIds.length, `${item.name} 含有重复占位符`);
+  }
 });
 
 test("filter help recommends a row-aware lambda", () => {

@@ -219,7 +219,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               suggestions.push({
                 label: `row => row.${targetColumn} is number`,
                 kind: monaco.languages.CompletionItemKind.Snippet,
-                insertText: `\${1:row} => \${1:row}.${targetColumn} is number`,
+                insertText: `\${1:row} => \${2:row}.${targetColumn} is number`,
                 insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
                 detail: `${activeCall.name}() 行条件，可用 row.A 访问同行其他列`,
                 sortText: "0_lambda",
@@ -259,7 +259,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               suggestions.push({
                 label: `row => row.${targetColumn}`,
                 kind: monaco.languages.CompletionItemKind.Snippet,
-                insertText: `\${1:row} => \${1:row}.${targetColumn}`,
+                insertText: `\${1:row} => \${2:row}.${targetColumn}`,
                 insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
                 detail: `逐行转换 ${targetColumn} 列，可用 row.A 访问同行其他列`,
                 sortText: "0_lambda",

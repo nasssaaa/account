@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
+import { readWorkbookNameFromRecord } from "./workbook-summary.mjs";
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(scriptDirectory, "..");
@@ -21,7 +22,7 @@ const apiPort = 3210;
 const maxJsonBytes = 256 * 1024 * 1024;
 const maxExcelBytes = 35 * 1024 * 1024;
 const allowedOrigins = new Set(["http://127.0.0.1:3000", "http://localhost:3000"]);
-const apiVersion = 2;
+const apiVersion = 3;
 const workbookRecordFileName = "工作簿.json";
 const workbookSummaryFileName = "工作簿信息.json";
 
@@ -116,13 +117,17 @@ async function readWorkbookSummaries() {
     // for the list and defer reading the large parsed workbook until it is opened.
     const files = await readdir(workbookDirectory, { withFileTypes: true });
     const original = files.find((file) => file.isFile() && /\.xlsx?$/i.test(file.name));
+    const recordPath = path.join(workbookDirectory, workbookRecordFileName);
+    const indexedName = original?.name ?? await readWorkbookNameFromRecord(recordPath);
     const directoryStats = await stat(workbookDirectory);
-    summaries.push({
+    const summary = {
       id,
-      name: original?.name ?? id,
+      name: indexedName ?? id,
       sheetCount: null,
       updatedAt: directoryStats.mtimeMs,
-    });
+    };
+    if (indexedName) await writeJson(path.join(workbookDirectory, workbookSummaryFileName), summary);
+    summaries.push(summary);
   }
   return summaries.sort((left, right) => right.updatedAt - left.updatedAt);
 }

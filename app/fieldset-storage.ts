@@ -56,7 +56,7 @@ interface LegacyLocalDatabase extends DBSchema {
 }
 
 const apiBase = "http://127.0.0.1:3210/api";
-const requiredFileServiceApiVersion = 2;
+const requiredFileServiceApiVersion = 3;
 const legacyMigrationMarker = "excel-parser-file-migration-complete-v1";
 let legacyDatabasePromise: Promise<IDBPDatabase<LegacyLocalDatabase>> | null = null;
 

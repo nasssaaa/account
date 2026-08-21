@@ -3,7 +3,7 @@
 $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $localUrl = "http://127.0.0.1:3000/"
 $storageUrl = "http://127.0.0.1:3210/api/health"
-$requiredStorageApiVersion = 2
+$requiredStorageApiVersion = 3
 Set-Location -LiteralPath $projectRoot
 
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {

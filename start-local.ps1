@@ -17,6 +17,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $projectRoot "node_modules"))) {
 Write-Host ""
 Write-Host "Excel 字段解析器正在本机启动" -ForegroundColor Green
 Write-Host "地址：$localUrl" -ForegroundColor White
+Write-Host "数据：$(Join-Path $projectRoot '本地数据')" -ForegroundColor White
 Write-Host "关闭此窗口或按 Ctrl+C 即可停止服务。" -ForegroundColor DarkGray
 Write-Host ""
 

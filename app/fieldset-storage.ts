@@ -14,7 +14,7 @@ export interface WorkbookFieldSetBinding {
   updatedAt: number;
 }
 
-interface LocalDatabase extends DBSchema {
+interface LegacyLocalDatabase extends DBSchema {
   fieldsets: {
     key: string;
     value: FieldSet;
@@ -32,9 +32,10 @@ interface LocalDatabase extends DBSchema {
   };
 }
 
-const databasePromise = typeof window === "undefined"
+const apiBase = "http://127.0.0.1:3210/api";
+const legacyDatabasePromise = typeof window === "undefined"
   ? null
-  : openDB<LocalDatabase>("excel-field-parser", 3, {
+  : openDB<LegacyLocalDatabase>("excel-field-parser", 3, {
       upgrade(database, oldVersion) {
         if (oldVersion < 1) {
           const store = database.createObjectStore("fieldsets", { keyPath: "id" });
@@ -50,6 +51,82 @@ const databasePromise = typeof window === "undefined"
         }
       },
     });
+
+function jsonReplacer(this: Record<string, unknown>, key: string, value: unknown): unknown {
+  const original = key ? this[key] : value;
+  return original instanceof Date ? { $excelParserDate: original.toISOString() } : value;
+}
+
+function jsonReviver(_key: string, value: unknown): unknown {
+  if (
+    value && typeof value === "object"
+    && "$excelParserDate" in value
+    && typeof (value as { $excelParserDate?: unknown }).$excelParserDate === "string"
+  ) {
+    return new Date((value as { $excelParserDate: string }).$excelParserDate);
+  }
+  return value;
+}
+
+async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase}${path}`, init);
+  } catch {
+    throw new Error("本地文件服务未启动，请关闭启动窗口后重新运行“启动本地服务.cmd”");
+  }
+  const text = await response.text();
+  const parsed = text ? JSON.parse(text, jsonReviver) as T | { error?: string } : undefined;
+  if (!response.ok) {
+    const message = parsed && typeof parsed === "object" && "error" in parsed ? parsed.error : undefined;
+    throw new Error(typeof message === "string" ? message : `本地文件保存失败（HTTP ${response.status}）`);
+  }
+  return parsed as T;
+}
+
+function jsonBody(value: unknown): Pick<RequestInit, "body" | "headers"> {
+  return {
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(value, jsonReplacer),
+  };
+}
+
+let migrationPromise: Promise<void> | null = null;
+
+async function migrateLegacyBrowserData(): Promise<void> {
+  const database = await legacyDatabasePromise;
+  if (!database) return;
+  const [fieldSets, workbooks, bindings] = await Promise.all([
+    database.getAll("fieldsets"),
+    database.getAll("workbooks"),
+    database.getAll("workbookBindings"),
+  ]);
+  let preferences: unknown = null;
+  try {
+    const saved = window.localStorage.getItem("excel-parser-view-preferences");
+    if (saved) preferences = JSON.parse(saved) as unknown;
+  } catch {
+    // Damaged legacy preferences are ignored during migration.
+  }
+  await apiRequest("/migrate", {
+    method: "POST",
+    ...jsonBody({ fieldSets, workbooks, bindings, preferences }),
+  });
+  const transaction = database.transaction(["fieldsets", "workbooks", "workbookBindings"], "readwrite");
+  await Promise.all([
+    transaction.objectStore("fieldsets").clear(),
+    transaction.objectStore("workbooks").clear(),
+    transaction.objectStore("workbookBindings").clear(),
+    transaction.done,
+  ]);
+  database.close();
+  try { window.localStorage.removeItem("excel-parser-view-preferences"); } catch { /* Legacy preferences are optional. */ }
+}
+
+async function ensureFileStorageReady(): Promise<void> {
+  migrationPromise ??= migrateLegacyBrowserData();
+  return migrationPromise;
+}
 
 export function collapseFieldSetVersions(fieldSets: FieldSet[]): { fieldSets: FieldSet[]; obsoleteIds: string[] } {
   const selectedByName = new Map<string, FieldSet>();
@@ -69,73 +146,85 @@ export function collapseFieldSetVersions(fieldSets: FieldSet[]): { fieldSets: Fi
 }
 
 export async function loadFieldSets(): Promise<FieldSet[]> {
-  const database = await databasePromise;
-  if (!database) return [];
-  const all = await database.getAllFromIndex("fieldsets", "by-updated");
+  await ensureFileStorageReady();
+  const all = await apiRequest<FieldSet[]>("/fieldsets");
   const collapsed = collapseFieldSetVersions(all);
-  const transaction = database.transaction("fieldsets", "readwrite");
-  const writes = [
-    ...collapsed.obsoleteIds.map((id) => transaction.store.delete(id)),
-    ...collapsed.fieldSets.map((fieldSet) => transaction.store.put(fieldSet)),
-  ];
-  await Promise.all([...writes, transaction.done]);
+  for (const id of collapsed.obsoleteIds) {
+    await apiRequest(`/fieldsets/${encodeURIComponent(id)}`, { method: "DELETE" });
+  }
+  for (const fieldSet of collapsed.fieldSets) {
+    await apiRequest(`/fieldsets/${encodeURIComponent(fieldSet.id)}`, { method: "PUT", ...jsonBody(fieldSet) });
+  }
   return collapsed.fieldSets;
 }
 
 export async function persistFieldSet(fieldSet: FieldSet): Promise<void> {
-  const database = await databasePromise;
-  if (!database) return;
-  await database.put("fieldsets", fieldSet);
+  await ensureFileStorageReady();
+  await apiRequest(`/fieldsets/${encodeURIComponent(fieldSet.id)}`, { method: "PUT", ...jsonBody(fieldSet) });
 }
 
 export async function removeFieldSet(id: string): Promise<void> {
-  const database = await databasePromise;
-  if (!database) return;
-  await database.delete("fieldsets", id);
+  await ensureFileStorageReady();
+  await apiRequest(`/fieldsets/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 export async function loadSavedWorkbooks(): Promise<SavedWorkbookRecord[]> {
-  const database = await databasePromise;
-  if (!database) return [];
-  const all = await database.getAllFromIndex("workbooks", "by-updated");
-  return all.reverse();
+  await ensureFileStorageReady();
+  return apiRequest<SavedWorkbookRecord[]>("/workbooks");
 }
 
-export async function persistWorkbook(workbook: ParsedWorkbook): Promise<SavedWorkbookRecord> {
-  const database = await databasePromise;
+export async function persistWorkbook(workbook: ParsedWorkbook, sourceFile?: File): Promise<SavedWorkbookRecord> {
+  await ensureFileStorageReady();
+  if (sourceFile) {
+    await apiRequest(`/workbooks/${encodeURIComponent(workbook.id)}/original?name=${encodeURIComponent(sourceFile.name)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: sourceFile,
+    });
+  }
   const record = { id: workbook.id, workbook, updatedAt: Date.now() };
-  if (database) await database.put("workbooks", record);
-  return record;
+  return apiRequest<SavedWorkbookRecord>(`/workbooks/${encodeURIComponent(workbook.id)}`, {
+    method: "PUT",
+    ...jsonBody(record),
+  });
 }
 
 export async function removeSavedWorkbook(id: string): Promise<void> {
-  const database = await databasePromise;
-  if (!database) return;
-  await database.delete("workbooks", id);
+  await ensureFileStorageReady();
+  await apiRequest(`/workbooks/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 export async function loadWorkbookFieldSetBindings(): Promise<WorkbookFieldSetBinding[]> {
-  const database = await databasePromise;
-  return database ? database.getAll("workbookBindings") : [];
+  await ensureFileStorageReady();
+  return apiRequest<WorkbookFieldSetBinding[]>("/bindings");
 }
 
 export async function persistWorkbookFieldSetBinding(binding: WorkbookFieldSetBinding): Promise<void> {
-  const database = await databasePromise;
-  if (!database) return;
-  await database.put("workbookBindings", binding);
+  await ensureFileStorageReady();
+  await apiRequest(`/bindings/${encodeURIComponent(binding.workbookId)}`, { method: "PUT", ...jsonBody(binding) });
 }
 
 export async function removeWorkbookFieldSetBinding(workbookId: string): Promise<void> {
-  const database = await databasePromise;
-  if (!database) return;
-  await database.delete("workbookBindings", workbookId);
+  await ensureFileStorageReady();
+  await apiRequest(`/bindings/${encodeURIComponent(workbookId)}`, { method: "DELETE" });
 }
 
 export async function removeBindingsForFieldSet(fieldSetId: string): Promise<void> {
-  const database = await databasePromise;
-  if (!database) return;
-  const workbookIds = await database.getAllKeysFromIndex("workbookBindings", "by-fieldset", fieldSetId);
-  const transaction = database.transaction("workbookBindings", "readwrite");
-  const deletes = workbookIds.map((workbookId) => transaction.store.delete(workbookId));
-  await Promise.all([...deletes, transaction.done]);
+  await ensureFileStorageReady();
+  await apiRequest(`/bindings/by-fieldset/${encodeURIComponent(fieldSetId)}`, { method: "DELETE" });
+}
+
+export async function loadViewPreferences<Preferences>(): Promise<Partial<Preferences> | null> {
+  await ensureFileStorageReady();
+  return apiRequest<Partial<Preferences> | null>("/preferences");
+}
+
+export async function persistViewPreferences(preferences: unknown): Promise<void> {
+  await ensureFileStorageReady();
+  await apiRequest("/preferences", { method: "PUT", ...jsonBody(preferences) });
+}
+
+export async function openLocalDataFolder(): Promise<void> {
+  await ensureFileStorageReady();
+  await apiRequest("/open-folder", { method: "POST" });
 }

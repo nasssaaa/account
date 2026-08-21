@@ -18,7 +18,8 @@ import {
 import type { FieldDefinition, FieldResult, FieldSet, FieldType, ParsedWorkbook } from "./domain";
 import { orderFieldsForDisplay } from "./field-order";
 import {
-  loadFieldSets, loadSavedWorkbooks, loadWorkbookFieldSetBindings, persistFieldSet,
+  loadFieldSets, loadSavedWorkbooks, loadViewPreferences, loadWorkbookFieldSetBindings,
+  openLocalDataFolder, persistFieldSet, persistViewPreferences,
   persistWorkbook, persistWorkbookFieldSetBinding, removeBindingsForFieldSet,
   removeFieldSet, removeSavedWorkbook, removeWorkbookFieldSetBinding,
   type SavedWorkbookRecord, type WorkbookFieldSetBinding,
@@ -130,15 +131,19 @@ export default function ExcelWorkbench() {
 
   useEffect(() => {
     let cancelled = false;
-    void loadFieldSets().then(async (saved) => {
-      if (cancelled) return;
-      if (saved.length === 0) {
-        await persistFieldSet(starterFieldSet);
-        return;
-      }
-      setFieldSets(saved);
-      setActiveFieldSetId(saved[0].id);
-    });
+    void loadFieldSets()
+      .then(async (saved) => {
+        if (cancelled) return;
+        if (saved.length === 0) {
+          await persistFieldSet(starterFieldSet);
+          return;
+        }
+        setFieldSets(saved);
+        setActiveFieldSetId(saved[0].id);
+      })
+      .catch((error) => {
+        if (!cancelled) setNotice({ kind: "error", text: error instanceof Error ? error.message : "读取本地字段集失败" });
+      });
     return () => { cancelled = true; };
   }, []);
 
@@ -146,23 +151,17 @@ export default function ExcelWorkbench() {
     let cancelled = false;
     void loadWorkbookFieldSetBindings()
       .then((bindings) => { if (!cancelled) setWorkbookBindings(bindings); })
-      .catch(() => { if (!cancelled) setNotice({ kind: "error", text: "读取工作簿字段集绑定失败" }); })
+      .catch((error) => { if (!cancelled) setNotice({ kind: "error", text: error instanceof Error ? error.message : "读取工作簿字段集绑定失败" }); })
       .finally(() => { if (!cancelled) setWorkbookBindingsLoaded(true); });
     return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
-    let timer: number | undefined;
-    try {
-      const saved = window.localStorage.getItem("excel-parser-view-preferences");
-      if (saved) {
-        const preferences = { ...defaultViewPreferences, ...JSON.parse(saved) as Partial<ViewPreferences> };
-        timer = window.setTimeout(() => setViewPreferences(preferences), 0);
-      }
-    } catch {
-      // Damaged preferences fall back to defaults.
-    }
-    return () => { if (timer) window.clearTimeout(timer); };
+    let cancelled = false;
+    void loadViewPreferences<ViewPreferences>()
+      .then((saved) => { if (!cancelled && saved) setViewPreferences({ ...defaultViewPreferences, ...saved }); })
+      .catch(() => { /* File storage errors are reported by the main data loaders. */ });
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
@@ -178,8 +177,8 @@ export default function ExcelWorkbench() {
         setSelectedCell({ row: 0, column: 0 });
         setCellSelection({ anchor: { row: 0, column: 0 }, focus: { row: 0, column: 0 } });
       }
-    }).catch(() => {
-      if (!cancelled) setNotice({ kind: "error", text: "读取本机工作簿失败，可以重新导入 Excel" });
+    }).catch((error) => {
+      if (!cancelled) setNotice({ kind: "error", text: error instanceof Error ? error.message : "读取本机工作簿失败" });
     });
     return () => { cancelled = true; };
   }, []);
@@ -412,7 +411,7 @@ export default function ExcelWorkbench() {
         setImportProgress({ current: index + 1, total: files.length });
         try {
           const parsed = await parseExcelFile(file);
-          imported.push(await persistWorkbook(parsed));
+          imported.push(await persistWorkbook(parsed, file));
         } catch (error) {
           failures.push({ name: file.name, message: error instanceof Error ? error.message : "导入失败" });
         }
@@ -775,9 +774,18 @@ export default function ExcelWorkbench() {
   const updateViewPreference = <Key extends keyof ViewPreferences,>(key: Key, value: ViewPreferences[Key]) => {
     setViewPreferences((current) => {
       const next = { ...current, [key]: value };
-      try { window.localStorage.setItem("excel-parser-view-preferences", JSON.stringify(next)); } catch { /* local storage is optional */ }
+      void persistViewPreferences(next).catch(() => setNotice({ kind: "error", text: "界面设置保存到本地文件失败" }));
       return next;
     });
+  };
+
+  const showLocalDataFolder = async () => {
+    try {
+      await openLocalDataFolder();
+      setNotice({ kind: "success", text: "已打开本地数据文件夹" });
+    } catch (error) {
+      setNotice({ kind: "error", text: error instanceof Error ? error.message : "无法打开本地数据文件夹" });
+    }
   };
 
   const displayColumnCount = Math.min(Math.max(activeSheet.colCount, viewPreferences.fillBlankGrid ? 5 : 1), 30);
@@ -822,7 +830,7 @@ export default function ExcelWorkbench() {
         <div className="app-name">Excel 字段解析器</div>
         <div className="command-center"><Search size={14} /><span>{workbook.name}</span></div>
         <div className="title-actions">
-          <span className="saved-state"><Check size={13} /> {savedWorkbooks.some((item) => item.id === workbook.id) ? "工作簿已保存" : "本地处理"}</span>
+          <span className="saved-state"><Check size={13} /> {savedWorkbooks.some((item) => item.id === workbook.id) ? "已保存到文件" : "本地文件模式"}</span>
           <button className={isVariablePanelOpen ? "active" : ""} aria-label={isVariablePanelOpen ? "收起右侧字段面板" : "展开右侧字段面板"} aria-pressed={isVariablePanelOpen} onClick={() => setIsVariablePanelOpen((current) => !current)}><PanelRight size={16} /></button>
           <button data-menu-trigger aria-label="更多操作" aria-expanded={actionMenu === "app"} onClick={() => setActionMenu((current) => current === "app" ? null : "app")}><MoreHorizontal size={17} /></button>
         </div>
@@ -1059,10 +1067,10 @@ export default function ExcelWorkbench() {
               <span><strong>补齐空白网格</strong><small>数据较少时仍显示完整 Excel 工作区</small></span><i className={viewPreferences.fillBlankGrid ? "on" : ""}><em /></i>
             </button>
           </div>
-          <div className="settings-note"><Check size={14} /> 设置只保存在这台电脑，不需要账号。</div>
-          <footer><button className="secondary" onClick={() => {
+          <div className="settings-note"><Check size={14} /> 工作簿、字段集和设置直接保存在项目的“本地数据”文件夹。</div>
+          <footer><button className="secondary" onClick={() => void showLocalDataFolder()}><FolderOpen size={14} /> 打开数据文件夹</button><button className="secondary" onClick={() => {
             setViewPreferences(defaultViewPreferences);
-            try { window.localStorage.setItem("excel-parser-view-preferences", JSON.stringify(defaultViewPreferences)); } catch { /* local storage is optional */ }
+            void persistViewPreferences(defaultViewPreferences).catch(() => setNotice({ kind: "error", text: "默认设置保存失败" }));
           }}>恢复默认</button><button className="primary" onClick={() => setIsSettingsOpen(false)}>完成</button></footer>
         </section>
       </div>}

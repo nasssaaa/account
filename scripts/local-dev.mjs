@@ -1,0 +1,323 @@
+import { spawn } from "node:child_process";
+import { createWriteStream } from "node:fs";
+import { access, mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import path from "node:path";
+import { pipeline } from "node:stream/promises";
+import { fileURLToPath } from "node:url";
+
+const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
+const projectRoot = path.resolve(scriptDirectory, "..");
+const dataRoot = process.env.EXCEL_PARSER_DATA_DIR
+  ? path.resolve(process.env.EXCEL_PARSER_DATA_DIR)
+  : path.join(projectRoot, "本地数据");
+const workbooksRoot = path.join(dataRoot, "工作簿");
+const recycleRoot = path.join(dataRoot, "回收站");
+const fieldSetsPath = path.join(dataRoot, "字段集.json");
+const bindingsPath = path.join(dataRoot, "工作簿字段集绑定.json");
+const preferencesPath = path.join(dataRoot, "界面设置.json");
+const apiHost = "127.0.0.1";
+const apiPort = 3210;
+const maxJsonBytes = 256 * 1024 * 1024;
+const maxExcelBytes = 35 * 1024 * 1024;
+const allowedOrigins = new Set(["http://127.0.0.1:3000", "http://localhost:3000"]);
+
+function setCors(request, response) {
+  const origin = request.headers.origin;
+  if (origin && allowedOrigins.has(origin)) response.setHeader("Access-Control-Allow-Origin", origin);
+  response.setHeader("Access-Control-Allow-Methods", "GET, PUT, POST, DELETE, OPTIONS");
+  response.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  response.setHeader("Vary", "Origin");
+}
+
+function sendJson(response, statusCode, value) {
+  const body = JSON.stringify(value);
+  response.writeHead(statusCode, { "Content-Type": "application/json; charset=utf-8", "Content-Length": Buffer.byteLength(body) });
+  response.end(body);
+}
+
+function safeId(value) {
+  if (!/^[a-z0-9_-]+$/i.test(value)) throw new Error("无效的数据标识");
+  return value;
+}
+
+function safeFileName(value) {
+  const base = [...path.basename(value).replace(/[<>:"/\\|?*]/g, "_")]
+    .map((character) => character.charCodeAt(0) < 32 ? "_" : character)
+    .join("")
+    .trim();
+  if (!base || !/\.xlsx?$/i.test(base)) throw new Error("原始文件名必须是 .xlsx 或 .xls");
+  return base;
+}
+
+async function exists(target) {
+  try {
+    await access(target);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function readJson(target, fallback) {
+  try {
+    return JSON.parse(await readFile(target, "utf8"));
+  } catch (error) {
+    if (error?.code === "ENOENT") return fallback;
+    throw error;
+  }
+}
+
+async function writeJson(target, value) {
+  await mkdir(path.dirname(target), { recursive: true });
+  const temporary = `${target}.${process.pid}.${Date.now()}.tmp`;
+  await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+  await rename(temporary, target);
+}
+
+async function readRequestBody(request, limit = maxJsonBytes) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > limit) throw new Error("请求内容过大");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+async function readAllWorkbooks() {
+  if (!(await exists(workbooksRoot))) return [];
+  const entries = await readdir(workbooksRoot, { withFileTypes: true });
+  const records = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const record = await readJson(path.join(workbooksRoot, entry.name, "工作簿.json"), null);
+    if (record) records.push(record);
+  }
+  return records.sort((left, right) => right.updatedAt - left.updatedAt);
+}
+
+async function saveWorkbookRecord(record) {
+  const id = safeId(record.id);
+  await writeJson(path.join(workbooksRoot, id, "工作簿.json"), record);
+}
+
+async function mergeMigration(payload) {
+  const currentFieldSets = await readJson(fieldSetsPath, []);
+  const fieldSetsById = new Map(payload.fieldSets.map((item) => [item.id, item]));
+  for (const item of currentFieldSets) fieldSetsById.set(item.id, item);
+  await writeJson(fieldSetsPath, [...fieldSetsById.values()].sort((left, right) => right.updatedAt - left.updatedAt));
+
+  const currentWorkbooks = await readAllWorkbooks();
+  const currentWorkbookIds = new Set(currentWorkbooks.map((item) => item.id));
+  for (const record of payload.workbooks) {
+    if (!currentWorkbookIds.has(record.id)) await saveWorkbookRecord(record);
+  }
+
+  const currentBindings = await readJson(bindingsPath, []);
+  const bindingsByWorkbook = new Map(payload.bindings.map((item) => [item.workbookId, item]));
+  for (const item of currentBindings) bindingsByWorkbook.set(item.workbookId, item);
+  await writeJson(bindingsPath, [...bindingsByWorkbook.values()]);
+
+  if (!(await exists(preferencesPath)) && payload.preferences && typeof payload.preferences === "object") {
+    await writeJson(preferencesPath, payload.preferences);
+  }
+}
+
+async function handleApi(request, response) {
+  setCors(request, response);
+  if (request.method === "OPTIONS") {
+    response.writeHead(204);
+    response.end();
+    return;
+  }
+  const origin = request.headers.origin;
+  if (origin && !allowedOrigins.has(origin)) {
+    sendJson(response, 403, { error: "只允许本机工作台访问文件服务" });
+    return;
+  }
+
+  const url = new URL(request.url ?? "/", `http://${apiHost}:${apiPort}`);
+  const parts = url.pathname.split("/").filter(Boolean);
+  if (parts[0] !== "api") {
+    sendJson(response, 404, { error: "接口不存在" });
+    return;
+  }
+
+  if (request.method === "GET" && parts[1] === "health") {
+    sendJson(response, 200, { ok: true, dataPath: dataRoot });
+    return;
+  }
+
+  if (request.method === "POST" && parts[1] === "open-folder") {
+    const command = process.platform === "win32" ? "explorer.exe" : process.platform === "darwin" ? "open" : "xdg-open";
+    const child = spawn(command, [dataRoot], { detached: true, stdio: "ignore", windowsHide: false });
+    child.unref();
+    sendJson(response, 200, { ok: true });
+    return;
+  }
+
+  if (request.method === "POST" && parts[1] === "migrate") {
+    const payload = JSON.parse((await readRequestBody(request)).toString("utf8"));
+    await mergeMigration({
+      fieldSets: Array.isArray(payload.fieldSets) ? payload.fieldSets : [],
+      workbooks: Array.isArray(payload.workbooks) ? payload.workbooks : [],
+      bindings: Array.isArray(payload.bindings) ? payload.bindings : [],
+      preferences: payload.preferences,
+    });
+    sendJson(response, 200, { ok: true });
+    return;
+  }
+
+  if (parts[1] === "fieldsets") {
+    if (request.method === "GET" && parts.length === 2) {
+      sendJson(response, 200, await readJson(fieldSetsPath, []));
+      return;
+    }
+    if (parts[2]) {
+      const id = safeId(decodeURIComponent(parts[2]));
+      const fieldSets = await readJson(fieldSetsPath, []);
+      if (request.method === "PUT") {
+        const value = JSON.parse((await readRequestBody(request)).toString("utf8"));
+        const next = [value, ...fieldSets.filter((item) => item.id !== id)];
+        await writeJson(fieldSetsPath, next);
+        sendJson(response, 200, value);
+        return;
+      }
+      if (request.method === "DELETE") {
+        await writeJson(fieldSetsPath, fieldSets.filter((item) => item.id !== id));
+        sendJson(response, 200, { ok: true });
+        return;
+      }
+    }
+  }
+
+  if (parts[1] === "workbooks") {
+    if (request.method === "GET" && parts.length === 2) {
+      sendJson(response, 200, await readAllWorkbooks());
+      return;
+    }
+    if (parts[2]) {
+      const id = safeId(decodeURIComponent(parts[2]));
+      const workbookDirectory = path.join(workbooksRoot, id);
+      if (request.method === "PUT" && parts.length === 3) {
+        const record = JSON.parse((await readRequestBody(request)).toString("utf8"));
+        await saveWorkbookRecord(record);
+        sendJson(response, 200, record);
+        return;
+      }
+      if (request.method === "PUT" && parts[3] === "original") {
+        const contentLength = Number(request.headers["content-length"] ?? 0);
+        if (contentLength > maxExcelBytes) throw new Error("Excel 文件超过 35 MB");
+        const fileName = safeFileName(url.searchParams.get("name") ?? "workbook.xlsx");
+        await mkdir(workbookDirectory, { recursive: true });
+        const target = path.join(workbookDirectory, fileName);
+        const temporary = `${target}.${process.pid}.${Date.now()}.tmp`;
+        let received = 0;
+        request.on("data", (chunk) => {
+          received += chunk.length;
+          if (received > maxExcelBytes) request.destroy(new Error("Excel 文件超过 35 MB"));
+        });
+        await pipeline(request, createWriteStream(temporary));
+        await rename(temporary, target);
+        sendJson(response, 200, { ok: true, fileName });
+        return;
+      }
+      if (request.method === "DELETE" && parts.length === 3) {
+        const resolved = path.resolve(workbookDirectory);
+        if (!resolved.startsWith(`${path.resolve(workbooksRoot)}${path.sep}`)) throw new Error("拒绝删除工作簿目录");
+        if (await exists(resolved)) {
+          await mkdir(recycleRoot, { recursive: true });
+          await rename(resolved, path.join(recycleRoot, `${id}-${Date.now()}`));
+        }
+        sendJson(response, 200, { ok: true });
+        return;
+      }
+    }
+  }
+
+  if (parts[1] === "bindings") {
+    const bindings = await readJson(bindingsPath, []);
+    if (request.method === "GET" && parts.length === 2) {
+      sendJson(response, 200, bindings);
+      return;
+    }
+    if (request.method === "PUT" && parts[2]) {
+      const workbookId = safeId(decodeURIComponent(parts[2]));
+      const value = JSON.parse((await readRequestBody(request)).toString("utf8"));
+      await writeJson(bindingsPath, [value, ...bindings.filter((item) => item.workbookId !== workbookId)]);
+      sendJson(response, 200, value);
+      return;
+    }
+    if (request.method === "DELETE" && parts[2] === "by-fieldset" && parts[3]) {
+      const fieldSetId = safeId(decodeURIComponent(parts[3]));
+      await writeJson(bindingsPath, bindings.filter((item) => item.fieldSetId !== fieldSetId));
+      sendJson(response, 200, { ok: true });
+      return;
+    }
+    if (request.method === "DELETE" && parts[2]) {
+      const workbookId = safeId(decodeURIComponent(parts[2]));
+      await writeJson(bindingsPath, bindings.filter((item) => item.workbookId !== workbookId));
+      sendJson(response, 200, { ok: true });
+      return;
+    }
+  }
+
+  if (parts[1] === "preferences") {
+    if (request.method === "GET") {
+      sendJson(response, 200, await readJson(preferencesPath, null));
+      return;
+    }
+    if (request.method === "PUT") {
+      const value = JSON.parse((await readRequestBody(request)).toString("utf8"));
+      await writeJson(preferencesPath, value);
+      sendJson(response, 200, value);
+      return;
+    }
+  }
+
+  sendJson(response, 404, { error: "接口不存在" });
+}
+
+await mkdir(workbooksRoot, { recursive: true });
+const readmePath = path.join(dataRoot, "说明.txt");
+if (!(await exists(readmePath))) {
+  await writeFile(readmePath, "Excel 字段解析器的本地数据保存在这里。\r\n字段集、界面设置和工作簿解析结果是 JSON 文件；每个工作簿目录内还会保留新导入的原始 Excel 文件。\r\n从应用删除的工作簿会移入“回收站”目录。请勿在程序运行时直接修改 JSON 文件。\r\n", "utf8");
+}
+
+const server = createServer((request, response) => {
+  void handleApi(request, response).catch((error) => {
+    if (!response.headersSent) sendJson(response, 500, { error: error instanceof Error ? error.message : String(error) });
+    else response.destroy(error instanceof Error ? error : undefined);
+  });
+});
+
+await new Promise((resolve, reject) => {
+  server.once("error", reject);
+  server.listen(apiPort, apiHost, resolve);
+});
+console.log(`本地文件存储：${dataRoot}`);
+
+if (process.env.EXCEL_PARSER_STORAGE_ONLY === "1") {
+  await new Promise(() => {});
+}
+
+const command = process.platform === "win32" ? (process.env.ComSpec ?? "cmd.exe") : "npm";
+const args = process.platform === "win32" ? ["/d", "/s", "/c", "npm run dev:web"] : ["run", "dev:web"];
+const web = spawn(command, args, { cwd: projectRoot, env: process.env, stdio: "inherit", windowsHide: true });
+
+const shutdown = () => {
+  if (!web.killed) web.kill("SIGTERM");
+  server.close();
+};
+process.once("SIGINT", shutdown);
+process.once("SIGTERM", shutdown);
+web.once("error", (error) => {
+  console.error(error);
+  shutdown();
+  process.exitCode = 1;
+});
+web.once("exit", (code) => {
+  server.close(() => process.exit(code ?? 0));
+});

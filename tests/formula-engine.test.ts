@@ -40,6 +40,28 @@ test("number if returns the selected Number branch", () => {
   assert.deepEqual(results.get("fallback")?.value, { kind: "number", value: 15 });
 });
 
+test("number if supports cell type checks and safely falls back for non-numeric cells", () => {
+  const typedSheet: ParsedSheet = {
+    id: "typed",
+    name: "类型判断",
+    rowCount: 5,
+    colCount: 9,
+    cells: Array.from({ length: 5 }, () => Array.from({ length: 9 }, () => ({ value: null, display: "" }))),
+  };
+  typedSheet.cells[4][8] = { value: 15, display: "15" };
+  typedSheet.cells[3][8] = { value: "小计", display: "小计" };
+
+  const fields: FieldDefinition[] = [
+    { id: "numeric-cell", name: "numericCell", type: "number", formula: "if(I5 is number, I5, 0)" },
+    { id: "text-fallback", name: "textFallback", type: "number", formula: "if(I4 is number, I4, 0)" },
+    { id: "not-number", name: "notNumber", type: "number", formula: "if(I4 is not number, 1, 0)" },
+  ];
+  const results = evaluateFieldSet(fields, typedSheet);
+  assert.deepEqual(results.get("numeric-cell")?.value, { kind: "number", value: 15 });
+  assert.deepEqual(results.get("text-fallback")?.value, { kind: "number", value: 0 });
+  assert.deepEqual(results.get("not-number")?.value, { kind: "number", value: 1 });
+});
+
 test("number if supports logical conditions, grouping, aggregates, and nesting", () => {
   const fields: FieldDefinition[] = [
     { id: "income", name: "income", type: "list", formula: "start(C, value is number):end(C, value is number)" },

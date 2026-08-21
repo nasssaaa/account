@@ -759,6 +759,17 @@ class NumberExpressionParser {
     }
 
     if (/^(true|false)$/i.test(expression)) return expression.toLowerCase() === "true";
+    const typeCheck = expression.match(/^(.+?)\s+is\s+(not\s+)?(number|null|text|string)$/i);
+    if (typeCheck) {
+      const value = this.resolveConditionValue(typeCheck[1]);
+      const expectedType = typeCheck[3].toLowerCase();
+      const matches = expectedType === "number"
+        ? typeof value === "number" && Number.isFinite(value)
+        : expectedType === "null"
+          ? value === null || value === ""
+          : typeof value === "string" && value.length > 0;
+      return typeCheck[2] ? !matches : matches;
+    }
     const comparison = this.splitNumberComparison(expression);
     if (!comparison) throw new Error("if() 条件需要使用 >、>=、<、<=、== 或 != 比较 Number");
     const left = new NumberExpressionParser(comparison.left, this.resolveSymbol, this.sheet).parse();
@@ -792,6 +803,26 @@ class NumberExpressionParser {
     }
     if (depth !== 0) throw new Error(`if() 条件括号不完整：${source}`);
     return null;
+  }
+
+  private resolveConditionValue(source: string): unknown {
+    const operand = source.trim();
+    const cell = operand.match(/^([A-Z]+)(\d+)$/i);
+    if (cell) {
+      const column = columnToIndex(cell[1]);
+      const row = Number(cell[2]) - 1;
+      if (column >= this.sheet.colCount || row < 0 || row >= this.sheet.rowCount) {
+        throw new Error(`工作表中不存在 ${operand.toUpperCase()} 单元格`);
+      }
+      return valueAt(this.sheet, row, column);
+    }
+
+    if (/^[\p{L}_][\p{L}\p{N}_]*$/u.test(operand)) {
+      const resolved = this.resolveSymbol(operand);
+      return resolved.kind === "number" ? resolved.value : resolved;
+    }
+
+    return new NumberExpressionParser(operand, this.resolveSymbol, this.sheet).parse();
   }
 
   private readFunctionArgumentSources(name: string): string[] {

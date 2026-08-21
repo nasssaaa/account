@@ -300,7 +300,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               suggestions.push({ label: field.name, kind: monaco.languages.CompletionItemKind.Variable, insertText: field.name, detail: `NUMBER · ${field.preview}`, documentation: field.formula, sortText: `0_field_${field.name}`, range });
             }
             if (activeArgument === 0) {
-              for (const operator of [">", ">=", "<", "<=", "==", "!=", "and", "or", "not"]) {
+              for (const operator of ["is number", "is not number", "is null", "is not null", "is text", ">", ">=", "<", "<=", "==", "!=", "and", "or", "not"]) {
                 suggestions.push({ label: operator, kind: monaco.languages.CompletionItemKind.Operator, insertText: operator, detail: "if() 条件运算符", sortText: `2_operator_${operator}`, range });
               }
             }
@@ -369,7 +369,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               : item.name === "map"
                 ? [{ label: "column/list", documentation: "目标列或列表公式，例如 C、filter(C, row => row.C is number)" }, { label: "row => expression", documentation: "逐行计算；例如 row => row.C - row.D，支持同行列引用和四则运算" }]
               : item.name === "if"
-                ? [{ label: "condition", documentation: "Number 比较条件，支持 >、>=、<、<=、==、!=、and、or、not" }, { label: "whenTrue", documentation: "条件成立时返回的 Number" }, { label: "whenFalse", documentation: "条件不成立时返回的 Number" }]
+                ? [{ label: "condition", documentation: "支持 I5 is number 等类型判断，以及 >、>=、<、<=、==、!=、and、or、not" }, { label: "whenTrue", documentation: "条件成立时返回的 Number" }, { label: "whenFalse", documentation: "条件不成立时返回的 Number" }]
               : [{ label: "list", documentation: "List 类型字段" }];
           return {
             value: { signatures: [{ label: item.signature, documentation: item.description, parameters }], activeSignature: 0, activeParameter },

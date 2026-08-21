@@ -43,4 +43,5 @@ test("if help documents Number-only conditional results", () => {
   assert.equal(help?.signature, "if(condition, whenTrue, whenFalse)");
   assert.equal(help?.returns, "Number");
   assert.match(help?.detail ?? "", /两个返回分支都必须为 Number/);
+  assert.match(help?.detail ?? "", /I5 is number/);
 });

@@ -43,6 +43,37 @@ test("start and end support multiple conditions joined by and", () => {
   assert.deepEqual(list.addresses, ["C4", "C5", "C6", "C7"]);
 });
 
+test("start and end support row lambdas that read same-row columns", () => {
+  const list = resolveList(
+    'start(C, row => row.A == "华东区", 2):end(C, row => row.A == "华北区", 1)',
+    salesSheet,
+  );
+  assert.deepEqual(list.addresses, ["C6", "C7", "C8"]);
+});
+
+test("start and end accept custom parenthesized lambda parameters", () => {
+  const list = resolveList(
+    'start(C, (item) => item.A == "华南区", 1):end(C, item => item.A == "华南区", 1)',
+    salesSheet,
+  );
+  assert.deepEqual(list.addresses, ["C3", "C4", "C5", "C6", "C7"]);
+});
+
+test("start and end validate lambda row references and empty conditions", () => {
+  assert.throws(
+    () => resolveList("start(C, row => other.A is text):end(C, row => row.C is number)", salesSheet),
+    /未知的行参数：other/,
+  );
+  assert.throws(
+    () => resolveList("start(C, row => row.Z is number):end(C, row => row.C is number)", salesSheet),
+    /工作表中不存在 Z 列/,
+  );
+  assert.throws(
+    () => resolveList("start(C, row => ):end(C, row => row.C is number)", salesSheet),
+    /Lambda 条件不能为空/,
+  );
+});
+
 test("filter supports or, not, grouping, and logical precedence", () => {
   const alternatives = resolveList('filter(A:A, value == "华东区" or value == "西南区")', salesSheet);
   assert.deepEqual(alternatives.addresses, ["A2", "A5", "A6"]);

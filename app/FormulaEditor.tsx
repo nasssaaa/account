@@ -214,13 +214,13 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
             const rowParameter = lambda?.[1] ?? lambda?.[2];
             const targetColumn = formulaTargetColumn(activeCall?.args[0] ?? "", current.columns[0] ?? "A");
             const targetValue = rowParameter ? `${rowParameter}.${targetColumn}` : "value";
-            if (activeCall?.name === "filter" && !rowParameter) {
+            if (activeCall && ["start", "end", "filter"].includes(activeCall.name) && !rowParameter) {
               suggestions.push({
                 label: `row => row.${targetColumn} is number`,
                 kind: monaco.languages.CompletionItemKind.Snippet,
                 insertText: `\${1:row} => \${1:row}.${targetColumn} is number`,
                 insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
-                detail: `逐行筛选并返回 ${targetColumn} 列，可用 row.A 访问同行其他列`,
+                detail: `${activeCall.name}() 行条件，可用 row.A 访问同行其他列`,
                 sortText: "0_lambda",
                 range,
               });
@@ -341,7 +341,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
           if (!item) return null;
           const activeParameter = Math.min(2, (activeCall?.args.length ?? 1) - 1);
           const parameters = item.name === "start" || item.name === "end"
-            ? [{ label: "column", documentation: "目标列，例如 C" }, { label: "condition", documentation: "支持 and、or、not 和括号，例如 value is number and value > 0" }, { label: "index = 1", documentation: item.name === "start" ? "从上往下第几个匹配项，必须是正整数" : "从下往上倒数第几个匹配项，必须是正整数" }]
+            ? [{ label: "column", documentation: "目标列，例如 C" }, { label: "row => condition", documentation: "可用 row.A 读取同行其他列，例如 row => row.A == \"华东区\"；旧 value 条件仍兼容" }, { label: "index = 1", documentation: item.name === "start" ? "从上往下第几个匹配项，必须是正整数" : "从下往上倒数第几个匹配项，必须是正整数" }]
             : item.name === "filter"
               ? [{ label: "column", documentation: "要返回的目标列，例如 C" }, { label: "row => condition", documentation: "逐行判断；row.A、row.B 可读取同行其他列，例如 row => row.A == \"华东区\"" }]
               : item.name === "map"

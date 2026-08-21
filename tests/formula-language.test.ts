@@ -26,6 +26,12 @@ test("filter help recommends a row-aware lambda", () => {
   assert.match(help?.detail ?? "", /row\.A/);
 });
 
+test("start and end help recommend row-aware lambdas", () => {
+  assert.equal(formulaHelpForName("start")?.signature, "start(column, row => condition, index = 1)");
+  assert.equal(formulaHelpForName("end")?.signature, "end(column, row => condition, index = 1)");
+  assert.match(formulaHelpForName("start")?.detail ?? "", /row\.A/);
+});
+
 test("map help describes row transformation results", () => {
   const help = formulaHelpForName("map");
   assert.equal(help?.signature, "map(column/list, row => expression)");

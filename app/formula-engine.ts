@@ -473,7 +473,10 @@ function resolveRangeEndpoint(source: string, sheet: ParsedSheet): CellReference
     throw new Error(`${dynamic[1]}() 的第三个参数必须是大于 0 的整数`);
   }
   const ordinal = Number(ordinalSource);
-  const matchesCondition = compileCondition(args[1]);
+  const lambda = parseRowLambda(args[1]);
+  const condition = lambda?.expression ?? args[1];
+  if (lambda && !condition) throw new Error(`${dynamic[1]}() 的 Lambda 条件不能为空`);
+  const matchesCondition = compileCondition(condition, lambda ? { rowParameter: lambda.rowParameter } : {});
   let matchedCount = 0;
 
   if (direction === "start") {

@@ -29,6 +29,66 @@ test("detects circular number dependencies", () => {
   assert.match(results.get("b")?.error ?? "", /循环引用/);
 });
 
+test("number if returns the selected Number branch", () => {
+  const fields: FieldDefinition[] = [
+    { id: "base", name: "base", type: "number", formula: "10" },
+    { id: "larger", name: "larger", type: "number", formula: "if(base > 5, base * 2, 0)" },
+    { id: "fallback", name: "fallback", type: "number", formula: "if(base < 5, 1, base + 5)" },
+  ];
+  const results = evaluateFieldSet(fields, salesSheet);
+  assert.deepEqual(results.get("larger")?.value, { kind: "number", value: 20 });
+  assert.deepEqual(results.get("fallback")?.value, { kind: "number", value: 15 });
+});
+
+test("number if supports logical conditions, grouping, aggregates, and nesting", () => {
+  const fields: FieldDefinition[] = [
+    { id: "income", name: "income", type: "list", formula: "start(C, value is number):end(C, value is number)" },
+    { id: "base", name: "base", type: "number", formula: "10" },
+    { id: "logical", name: "logical", type: "number", formula: "if(base > 5 and (base < 20 or base == 0), 1, 0)" },
+    { id: "negated", name: "negated", type: "number", formula: "if(not (base == 10), 1, 2)" },
+    { id: "aggregate", name: "aggregate", type: "number", formula: "if(sum(income) > 0, sum(income), 0)" },
+    { id: "nested", name: "nested", type: "number", formula: "if(base > 0, if(base == 10, 100, 50), 0)" },
+  ];
+  const results = evaluateFieldSet(fields, salesSheet);
+  assert.deepEqual(results.get("logical")?.value, { kind: "number", value: 1 });
+  assert.deepEqual(results.get("negated")?.value, { kind: "number", value: 2 });
+  assert.deepEqual(results.get("aggregate")?.value, { kind: "number", value: 958700 });
+  assert.deepEqual(results.get("nested")?.value, { kind: "number", value: 100 });
+});
+
+test("number if only evaluates the selected branch", () => {
+  const fields: FieldDefinition[] = [
+    { id: "base", name: "base", type: "number", formula: "10" },
+    { id: "true-branch", name: "trueBranch", type: "number", formula: "if(base > 0, 10, 1 / 0)" },
+    { id: "false-branch", name: "falseBranch", type: "number", formula: "if(base < 0, 1 / 0, 20)" },
+  ];
+  const results = evaluateFieldSet(fields, salesSheet);
+  assert.deepEqual(results.get("true-branch")?.value, { kind: "number", value: 10 });
+  assert.deepEqual(results.get("false-branch")?.value, { kind: "number", value: 20 });
+});
+
+test("number if rejects List conditions and selected List return values", () => {
+  const fields: FieldDefinition[] = [
+    { id: "income", name: "income", type: "list", formula: "start(C, value is number):end(C, value is number)" },
+    { id: "list-condition", name: "listCondition", type: "number", formula: "if(income > 0, 1, 0)" },
+    { id: "list-result", name: "listResult", type: "number", formula: "if(1 > 0, income, 0)" },
+  ];
+  const results = evaluateFieldSet(fields, salesSheet);
+  assert.match(results.get("list-condition")?.error ?? "", /List 不能直接参与四则运算/);
+  assert.match(results.get("list-result")?.error ?? "", /符合条件的返回值必须是 Number.*List 不能直接参与四则运算/);
+});
+
+test("number if validates its condition and argument count", () => {
+  const fields: FieldDefinition[] = [
+    { id: "base", name: "base", type: "number", formula: "10" },
+    { id: "no-comparison", name: "noComparison", type: "number", formula: "if(base, 1, 0)" },
+    { id: "missing-branch", name: "missingBranch", type: "number", formula: "if(base > 0, 1)" },
+  ];
+  const results = evaluateFieldSet(fields, salesSheet);
+  assert.match(results.get("no-comparison")?.error ?? "", /条件需要使用/);
+  assert.match(results.get("missing-branch")?.error ?? "", /需要条件、符合时返回值、不符合时返回值三个参数/);
+});
+
 test("accepts the original legacy non-null condition wording", () => {
   const list = resolveList("start(A, if(object is not null)):end(A, if(object is not null))", salesSheet);
   assert.equal(list.addresses[0], "A1");

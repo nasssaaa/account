@@ -154,7 +154,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               [/[\p{L}_][\p{L}\p{N}_]*\.[A-Z]+/u, "variable.column"],
               [/[A-Z]+(?=\s*:\s*[A-Z]+)/, "variable.column"],
               [/[\p{L}_][\p{L}\p{N}_]*(?=\s*\()/u, { cases: { "@functions": "keyword.function", "@default": "identifier" } }],
-              [/\b(value|is|not|and|or|null|number|text|string|object|if)\b/i, "keyword"],
+              [/\b(value|is|not|and|or|null|number|text|string|object|if|true|false)\b/i, "keyword"],
               [/[\p{L}_][\p{L}\p{N}_]*/u, "variable.field"],
               [/-?\d+(?:\.\d+)?/, "number"],
               [/"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/, "string"],
@@ -201,6 +201,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
           const ordinalContext = Boolean(activeCall && ["start", "end"].includes(activeCall.name) && activeArgument === 2);
           const conditionContext = Boolean(activeCall && ["start", "end", "filter"].includes(activeCall.name) && activeArgument === 1);
           const mapExpressionContext = Boolean(activeCall?.name === "map" && activeArgument === 1);
+          const numberIfContext = Boolean(activeCall?.name === "if");
           const columnContext = Boolean(activeCall && ["start", "end", "filter", "map"].includes(activeCall.name) && activeArgument === 0);
           const listArgumentContext = /(?:sum|average|avg|count|min|max)\(\s*[\p{L}\p{N}_]*$/iu.test(prefix);
 
@@ -282,6 +283,27 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               }
               suggestions.push({ label: "value", kind: monaco.languages.CompletionItemKind.Variable, insertText: "value", detail: `当前行 ${targetColumn} 列的值`, range });
             }
+          } else if (numberIfContext) {
+            for (const item of FORMULA_FUNCTIONS.filter((entry) => entry.availableFor.includes("number"))) {
+              suggestions.push({
+                label: item.name,
+                kind: monaco.languages.CompletionItemKind.Function,
+                insertText: item.snippet,
+                insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
+                detail: item.signature,
+                documentation: item.description,
+                sortText: `1_function_${item.name}`,
+                range,
+              });
+            }
+            for (const field of current.fields.filter((item) => item.type === "number")) {
+              suggestions.push({ label: field.name, kind: monaco.languages.CompletionItemKind.Variable, insertText: field.name, detail: `NUMBER · ${field.preview}`, documentation: field.formula, sortText: `0_field_${field.name}`, range });
+            }
+            if (activeArgument === 0) {
+              for (const operator of [">", ">=", "<", "<=", "==", "!=", "and", "or", "not"]) {
+                suggestions.push({ label: operator, kind: monaco.languages.CompletionItemKind.Operator, insertText: operator, detail: "if() 条件运算符", sortText: `2_operator_${operator}`, range });
+              }
+            }
           } else if (columnContext) {
             for (const column of current.columns) {
               suggestions.push({ label: column, kind: monaco.languages.CompletionItemKind.EnumMember, insertText: column, detail: `${column} 列`, range });
@@ -346,6 +368,8 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               ? [{ label: "column", documentation: "要返回的目标列，例如 C" }, { label: "row => condition", documentation: "逐行判断；row.A、row.B 可读取同行其他列，例如 row => row.A == \"华东区\"" }]
               : item.name === "map"
                 ? [{ label: "column/list", documentation: "目标列或列表公式，例如 C、filter(C, row => row.C is number)" }, { label: "row => expression", documentation: "逐行计算；例如 row => row.C - row.D，支持同行列引用和四则运算" }]
+              : item.name === "if"
+                ? [{ label: "condition", documentation: "Number 比较条件，支持 >、>=、<、<=、==、!=、and、or、not" }, { label: "whenTrue", documentation: "条件成立时返回的 Number" }, { label: "whenFalse", documentation: "条件不成立时返回的 Number" }]
               : [{ label: "list", documentation: "List 类型字段" }];
           return {
             value: { signatures: [{ label: item.signature, documentation: item.description, parameters }], activeSignature: 0, activeParameter },

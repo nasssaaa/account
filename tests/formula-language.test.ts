@@ -37,3 +37,10 @@ test("map help describes row transformation results", () => {
   assert.equal(help?.signature, "map(column/list, row => expression)");
   assert.match(help?.detail ?? "", /row\.C - row\.D/);
 });
+
+test("if help documents Number-only conditional results", () => {
+  const help = formulaHelpForName("if");
+  assert.equal(help?.signature, "if(condition, whenTrue, whenFalse)");
+  assert.equal(help?.returns, "Number");
+  assert.match(help?.detail ?? "", /两个返回分支都必须为 Number/);
+});

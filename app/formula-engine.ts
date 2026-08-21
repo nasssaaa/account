@@ -673,6 +673,9 @@ class NumberExpressionParser {
 
     if (this.source[this.position] === "(") {
       this.position += 1;
+      if (name.toLowerCase() === "if") {
+        return this.callIf(this.readFunctionArgumentSources(name));
+      }
       const args: ExpressionValue[] = [];
       this.skipWhitespace();
       if (this.source[this.position] !== ")") {
@@ -721,6 +724,97 @@ class NumberExpressionParser {
         return Math.max(...numericValues);
       default: throw new Error(`未知函数：${name}`);
     }
+  }
+
+  private callIf(args: string[]): number {
+    if (args.length !== 3 || args.some((argument) => !argument.trim())) {
+      throw new Error("if() 需要条件、符合时返回值、不符合时返回值三个参数");
+    }
+    const condition = this.evaluateNumberCondition(args[0]);
+    const selectedBranch = condition ? args[1] : args[2];
+    try {
+      return new NumberExpressionParser(selectedBranch, this.resolveSymbol, this.sheet).parse();
+    } catch (error) {
+      const branchName = condition ? "符合条件" : "不符合条件";
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`if() ${branchName}的返回值必须是 Number：${message}`);
+    }
+  }
+
+  private evaluateNumberCondition(source: string): boolean {
+    const expression = unwrapConditionParentheses(source);
+    if (!expression) throw new Error("if() 条件不能为空");
+
+    const alternatives = splitTopLevelLogical(expression, "or");
+    if (alternatives.length > 1) return alternatives.some((part) => this.evaluateNumberCondition(part));
+
+    const requirements = splitTopLevelLogical(expression, "and");
+    if (requirements.length > 1) return requirements.every((part) => this.evaluateNumberCondition(part));
+
+    const negation = expression.match(/^not\b/i);
+    if (negation) {
+      const remainder = expression.slice(negation[0].length).trim();
+      if (!remainder) throw new Error("if() 条件中的 not 后面缺少条件");
+      return !this.evaluateNumberCondition(remainder);
+    }
+
+    if (/^(true|false)$/i.test(expression)) return expression.toLowerCase() === "true";
+    const comparison = this.splitNumberComparison(expression);
+    if (!comparison) throw new Error("if() 条件需要使用 >、>=、<、<=、== 或 != 比较 Number");
+    const left = new NumberExpressionParser(comparison.left, this.resolveSymbol, this.sheet).parse();
+    const right = new NumberExpressionParser(comparison.right, this.resolveSymbol, this.sheet).parse();
+    switch (comparison.operator) {
+      case ">": return left > right;
+      case ">=": return left >= right;
+      case "<": return left < right;
+      case "<=": return left <= right;
+      case "==": return left === right;
+      case "!=": return left !== right;
+      default: return false;
+    }
+  }
+
+  private splitNumberComparison(source: string): { left: string; operator: string; right: string } | null {
+    let depth = 0;
+    for (let index = 0; index < source.length; index += 1) {
+      const character = source[index];
+      if (character === "(") depth += 1;
+      else if (character === ")") depth -= 1;
+      else if (depth === 0) {
+        const operator = [">=", "<=", "!=", "==", ">", "<"].find((candidate) => source.startsWith(candidate, index));
+        if (!operator) continue;
+        const left = source.slice(0, index).trim();
+        const right = source.slice(index + operator.length).trim();
+        if (!left || !right) throw new Error(`if() 条件比较符 ${operator} 两侧都需要 Number 表达式`);
+        return { left, operator, right };
+      }
+      if (depth < 0) throw new Error(`if() 条件括号不完整：${source}`);
+    }
+    if (depth !== 0) throw new Error(`if() 条件括号不完整：${source}`);
+    return null;
+  }
+
+  private readFunctionArgumentSources(name: string): string[] {
+    const args: string[] = [];
+    let start = this.position;
+    let depth = 0;
+    for (let index = this.position; index < this.source.length; index += 1) {
+      const character = this.source[index];
+      if (character === "(") depth += 1;
+      else if (character === ")") {
+        if (depth > 0) {
+          depth -= 1;
+          continue;
+        }
+        args.push(this.source.slice(start, index).trim());
+        this.position = index + 1;
+        return args;
+      } else if (character === "," && depth === 0) {
+        args.push(this.source.slice(start, index).trim());
+        start = index + 1;
+      }
+    }
+    throw new Error(`函数 ${name} 缺少右括号 )`);
   }
 
   private requireNumber(value: ExpressionValue): number {

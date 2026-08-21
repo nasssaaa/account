@@ -7,6 +7,13 @@ export interface SavedWorkbookRecord {
   updatedAt: number;
 }
 
+export interface SavedWorkbookSummary {
+  id: string;
+  name: string;
+  sheetCount: number | null;
+  updatedAt: number;
+}
+
 export interface WorkbookFieldSetBinding {
   workbookId: string;
   fieldSetId: string;
@@ -168,12 +175,17 @@ export async function removeFieldSet(id: string): Promise<void> {
   await apiRequest(`/fieldsets/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
-export async function loadSavedWorkbooks(): Promise<SavedWorkbookRecord[]> {
+export async function loadSavedWorkbooks(): Promise<SavedWorkbookSummary[]> {
   await ensureFileStorageReady();
-  return apiRequest<SavedWorkbookRecord[]>("/workbooks");
+  return apiRequest<SavedWorkbookSummary[]>("/workbooks");
 }
 
-export async function persistWorkbook(workbook: ParsedWorkbook, sourceFile?: File): Promise<SavedWorkbookRecord> {
+export async function loadSavedWorkbook(id: string): Promise<SavedWorkbookRecord> {
+  await ensureFileStorageReady();
+  return apiRequest<SavedWorkbookRecord>(`/workbooks/${encodeURIComponent(id)}`);
+}
+
+export async function persistWorkbook(workbook: ParsedWorkbook, sourceFile?: File): Promise<SavedWorkbookSummary> {
   await ensureFileStorageReady();
   if (sourceFile) {
     await apiRequest(`/workbooks/${encodeURIComponent(workbook.id)}/original?name=${encodeURIComponent(sourceFile.name)}`, {
@@ -183,7 +195,7 @@ export async function persistWorkbook(workbook: ParsedWorkbook, sourceFile?: Fil
     });
   }
   const record = { id: workbook.id, workbook, updatedAt: Date.now() };
-  return apiRequest<SavedWorkbookRecord>(`/workbooks/${encodeURIComponent(workbook.id)}`, {
+  return apiRequest<SavedWorkbookSummary>(`/workbooks/${encodeURIComponent(workbook.id)}`, {
     method: "PUT",
     ...jsonBody(record),
   });

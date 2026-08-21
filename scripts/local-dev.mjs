@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
-import { access, mkdir, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -21,6 +21,8 @@ const apiPort = 3210;
 const maxJsonBytes = 256 * 1024 * 1024;
 const maxExcelBytes = 35 * 1024 * 1024;
 const allowedOrigins = new Set(["http://127.0.0.1:3000", "http://localhost:3000"]);
+const workbookRecordFileName = "工作簿.json";
+const workbookSummaryFileName = "工作簿信息.json";
 
 function setCors(request, response) {
   const origin = request.headers.origin;
@@ -86,21 +88,49 @@ async function readRequestBody(request, limit = maxJsonBytes) {
   return Buffer.concat(chunks);
 }
 
-async function readAllWorkbooks() {
+function summarizeWorkbookRecord(record) {
+  return {
+    id: record.id,
+    name: record.workbook.name,
+    sheetCount: Array.isArray(record.workbook.sheets) ? record.workbook.sheets.length : 0,
+    updatedAt: record.updatedAt,
+  };
+}
+
+async function readWorkbookSummaries() {
   if (!(await exists(workbooksRoot))) return [];
   const entries = await readdir(workbooksRoot, { withFileTypes: true });
-  const records = [];
+  const summaries = [];
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
-    const record = await readJson(path.join(workbooksRoot, entry.name, "工作簿.json"), null);
-    if (record) records.push(record);
+    const id = safeId(entry.name);
+    const workbookDirectory = path.join(workbooksRoot, entry.name);
+    const savedSummary = await readJson(path.join(workbookDirectory, workbookSummaryFileName), null);
+    if (savedSummary) {
+      summaries.push(savedSummary);
+      continue;
+    }
+
+    // Older saves did not have a lightweight index. Use the original filename
+    // for the list and defer reading the large parsed workbook until it is opened.
+    const files = await readdir(workbookDirectory, { withFileTypes: true });
+    const original = files.find((file) => file.isFile() && /\.xlsx?$/i.test(file.name));
+    const directoryStats = await stat(workbookDirectory);
+    summaries.push({
+      id,
+      name: original?.name ?? id,
+      sheetCount: null,
+      updatedAt: directoryStats.mtimeMs,
+    });
   }
-  return records.sort((left, right) => right.updatedAt - left.updatedAt);
+  return summaries.sort((left, right) => right.updatedAt - left.updatedAt);
 }
 
 async function saveWorkbookRecord(record) {
   const id = safeId(record.id);
-  await writeJson(path.join(workbooksRoot, id, "工作簿.json"), record);
+  const workbookDirectory = path.join(workbooksRoot, id);
+  await writeJson(path.join(workbookDirectory, workbookRecordFileName), record);
+  await writeJson(path.join(workbookDirectory, workbookSummaryFileName), summarizeWorkbookRecord(record));
 }
 
 async function mergeMigration(payload) {
@@ -109,7 +139,7 @@ async function mergeMigration(payload) {
   for (const item of currentFieldSets) fieldSetsById.set(item.id, item);
   await writeJson(fieldSetsPath, [...fieldSetsById.values()].sort((left, right) => right.updatedAt - left.updatedAt));
 
-  const currentWorkbooks = await readAllWorkbooks();
+  const currentWorkbooks = await readWorkbookSummaries();
   const currentWorkbookIds = new Set(currentWorkbooks.map((item) => item.id));
   for (const record of payload.workbooks) {
     if (!currentWorkbookIds.has(record.id)) await saveWorkbookRecord(record);
@@ -195,16 +225,26 @@ async function handleApi(request, response) {
 
   if (parts[1] === "workbooks") {
     if (request.method === "GET" && parts.length === 2) {
-      sendJson(response, 200, await readAllWorkbooks());
+      sendJson(response, 200, await readWorkbookSummaries());
       return;
     }
     if (parts[2]) {
       const id = safeId(decodeURIComponent(parts[2]));
       const workbookDirectory = path.join(workbooksRoot, id);
+      if (request.method === "GET" && parts.length === 3) {
+        const record = await readJson(path.join(workbookDirectory, workbookRecordFileName), null);
+        if (!record) {
+          sendJson(response, 404, { error: "找不到本机工作簿" });
+          return;
+        }
+        await writeJson(path.join(workbookDirectory, workbookSummaryFileName), summarizeWorkbookRecord(record));
+        sendJson(response, 200, record);
+        return;
+      }
       if (request.method === "PUT" && parts.length === 3) {
         const record = JSON.parse((await readRequestBody(request)).toString("utf8"));
         await saveWorkbookRecord(record);
-        sendJson(response, 200, record);
+        sendJson(response, 200, summarizeWorkbookRecord(record));
         return;
       }
       if (request.method === "PUT" && parts[3] === "original") {

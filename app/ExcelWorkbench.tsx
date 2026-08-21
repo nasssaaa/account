@@ -19,10 +19,10 @@ import type { FieldDefinition, FieldResult, FieldSet, FieldType, ParsedWorkbook 
 import { orderFieldsForDisplay } from "./field-order";
 import {
   loadFieldSets, loadSavedWorkbooks, loadViewPreferences, loadWorkbookFieldSetBindings,
-  openLocalDataFolder, persistFieldSet, persistViewPreferences,
+  loadSavedWorkbook, openLocalDataFolder, persistFieldSet, persistViewPreferences,
   persistWorkbook, persistWorkbookFieldSetBinding, removeBindingsForFieldSet,
   removeFieldSet, removeSavedWorkbook, removeWorkbookFieldSetBinding,
-  type SavedWorkbookRecord, type WorkbookFieldSetBinding,
+  type SavedWorkbookSummary, type WorkbookFieldSetBinding,
 } from "./fieldset-storage";
 import { columnToIndex, evaluateFieldSet, indexToColumn } from "./formula-engine";
 import FormulaEditor, { type FormulaEditorHandle } from "./FormulaEditor";
@@ -96,7 +96,8 @@ export default function ExcelWorkbench() {
   const [activeFieldSetId, setActiveFieldSetId] = useState(starterFieldSet.id);
   const [selectedCell, setSelectedCell] = useState({ row: 0, column: 0 });
   const [cellSelection, setCellSelection] = useState<CellSelection>({ anchor: { row: 0, column: 0 }, focus: { row: 0, column: 0 } });
-  const [savedWorkbooks, setSavedWorkbooks] = useState<SavedWorkbookRecord[]>([]);
+  const [savedWorkbooks, setSavedWorkbooks] = useState<SavedWorkbookSummary[]>([]);
+  const [loadingWorkbookId, setLoadingWorkbookId] = useState<string | null>(null);
   const [workbookBindings, setWorkbookBindings] = useState<WorkbookFieldSetBinding[]>([]);
   const [workbookBindingsLoaded, setWorkbookBindingsLoaded] = useState(false);
   const [isWorkbookTreeExpanded, setIsWorkbookTreeExpanded] = useState(true);
@@ -169,14 +170,6 @@ export default function ExcelWorkbench() {
     void loadSavedWorkbooks().then((saved) => {
       if (cancelled) return;
       setSavedWorkbooks(saved);
-      const latest = saved[0]?.workbook;
-      if (latest?.sheets.length) {
-        setWorkbook(latest);
-        setActiveSheetId(latest.sheets[0].id);
-        setBoundSheetId(latest.sheets[0].id);
-        setSelectedCell({ row: 0, column: 0 });
-        setCellSelection({ anchor: { row: 0, column: 0 }, focus: { row: 0, column: 0 } });
-      }
     }).catch((error) => {
       if (!cancelled) setNotice({ kind: "error", text: error instanceof Error ? error.message : "读取本机工作簿失败" });
     });
@@ -403,7 +396,8 @@ export default function ExcelWorkbench() {
     setIsImporting(true);
     setImportProgress({ current: 1, total: files.length });
     setNotice(null);
-    const imported: SavedWorkbookRecord[] = [];
+    const imported: SavedWorkbookSummary[] = [];
+    let firstWorkbook: ParsedWorkbook | null = null;
     const failures: Array<{ name: string; message: string }> = [];
     try {
       for (let index = 0; index < files.length; index += 1) {
@@ -411,14 +405,15 @@ export default function ExcelWorkbench() {
         setImportProgress({ current: index + 1, total: files.length });
         try {
           const parsed = await parseExcelFile(file);
-          imported.push(await persistWorkbook(parsed, file));
+          const saved = await persistWorkbook(parsed, file);
+          firstWorkbook ??= parsed;
+          imported.push(saved);
         } catch (error) {
           failures.push({ name: file.name, message: error instanceof Error ? error.message : "导入失败" });
         }
       }
 
-      if (imported.length > 0) {
-        const firstWorkbook = imported[0].workbook;
+      if (imported.length > 0 && firstWorkbook) {
         setPreviewedListFieldId(null);
         setWorkbook(firstWorkbook);
         setActiveSheetId(firstWorkbook.sheets[0].id);
@@ -431,7 +426,7 @@ export default function ExcelWorkbench() {
         ]);
       }
 
-      const sheetCount = imported.reduce((total, record) => total + record.workbook.sheets.length, 0);
+      const sheetCount = imported.reduce((total, record) => total + (record.sheetCount ?? 0), 0);
       if (failures.length === 0) {
         setNotice({ kind: "success", text: `已导入并保存 ${imported.length} 个工作簿，共 ${sheetCount} 个工作表` });
       } else if (imported.length > 0) {
@@ -446,33 +441,48 @@ export default function ExcelWorkbench() {
     }
   };
 
-  const openSavedWorkbook = (record: SavedWorkbookRecord) => {
-    const next = record.workbook;
-    if (!next.sheets.length) return;
-    setPreviewedListFieldId(null);
-    setWorkbook(next);
-    setActiveSheetId(next.sheets[0].id);
-    setBoundSheetId(next.sheets[0].id);
-    setSelectedCell({ row: 0, column: 0 });
-    setCellSelection({ anchor: { row: 0, column: 0 }, focus: { row: 0, column: 0 } });
-    setNotice({ kind: "success", text: `已打开本机工作簿 ${next.name}` });
+  const openSavedWorkbook = async (summary: SavedWorkbookSummary) => {
+    if (loadingWorkbookId || summary.id === workbook.id) return;
+    setLoadingWorkbookId(summary.id);
+    setNotice(null);
+    try {
+      const record = await loadSavedWorkbook(summary.id);
+      const next = record.workbook;
+      if (!next.sheets.length) throw new Error("工作簿中没有可用的工作表");
+      setPreviewedListFieldId(null);
+      setWorkbook(next);
+      setActiveSheetId(next.sheets[0].id);
+      setBoundSheetId(next.sheets[0].id);
+      setSelectedCell({ row: 0, column: 0 });
+      setCellSelection({ anchor: { row: 0, column: 0 }, focus: { row: 0, column: 0 } });
+      setSavedWorkbooks((current) => current.map((item) => item.id === record.id ? {
+        id: record.id,
+        name: next.name,
+        sheetCount: next.sheets.length,
+        updatedAt: record.updatedAt,
+      } : item));
+      setNotice({ kind: "success", text: `已按需加载本机工作簿 ${next.name}` });
+    } catch (error) {
+      setNotice({ kind: "error", text: error instanceof Error ? error.message : "读取本机工作簿失败" });
+    } finally {
+      setLoadingWorkbookId(null);
+    }
   };
 
-  const deleteSavedWorkbook = async (record: SavedWorkbookRecord) => {
+  const deleteSavedWorkbook = async (record: SavedWorkbookSummary) => {
     try {
       await Promise.all([removeSavedWorkbook(record.id), removeWorkbookFieldSetBinding(record.id)]);
       const remaining = savedWorkbooks.filter((item) => item.id !== record.id);
       setSavedWorkbooks(remaining);
       setWorkbookBindings((current) => current.filter((binding) => binding.workbookId !== record.id));
       if (workbook.id === record.id) {
-        const fallback = remaining[0]?.workbook ?? sampleWorkbook;
-        setWorkbook(fallback);
-        setActiveSheetId(fallback.sheets[0].id);
-        setBoundSheetId(fallback.sheets[0].id);
+        setWorkbook(sampleWorkbook);
+        setActiveSheetId(sampleWorkbook.sheets[0].id);
+        setBoundSheetId(sampleWorkbook.sheets[0].id);
         setSelectedCell({ row: 0, column: 0 });
         setCellSelection({ anchor: { row: 0, column: 0 }, focus: { row: 0, column: 0 } });
       }
-      setNotice({ kind: "success", text: `已从本机移除 ${record.workbook.name}` });
+      setNotice({ kind: "success", text: `已从本机移除 ${record.name}` });
     } catch {
       setNotice({ kind: "error", text: "删除本机工作簿失败" });
     }
@@ -875,9 +885,9 @@ export default function ExcelWorkbench() {
               ))}</div>}
               {savedWorkbooks.length > 0 && <div className="saved-workbooks">
                 <div className="saved-workbooks-label"><span>本机工作簿</span><small>{savedWorkbooks.length} 个</small></div>
-                <div className="saved-workbooks-list">{savedWorkbooks.map((record) => <div key={record.id} className={`saved-workbook-row ${record.id === workbook.id ? "current" : ""}`}>
-                    <button className="saved-workbook-open" onClick={() => openSavedWorkbook(record)}><Save size={13} /><span>{record.workbook.name}</span><small>{record.workbook.sheets.length} 表</small></button>
-                    <button className="saved-workbook-delete" aria-label={`从本机移除 ${record.workbook.name}`} onClick={() => void deleteSavedWorkbook(record)}><X size={12} /></button>
+                <div className="saved-workbooks-list">{savedWorkbooks.map((record) => <div key={record.id} className={`saved-workbook-row ${record.id === workbook.id ? "current" : ""} ${loadingWorkbookId === record.id ? "loading" : ""}`}>
+                    <button className="saved-workbook-open" disabled={loadingWorkbookId !== null} onClick={() => void openSavedWorkbook(record)}><Save size={13} /><span>{record.name}</span><small>{loadingWorkbookId === record.id ? "加载中…" : record.sheetCount === null ? "点击加载" : `${record.sheetCount} 表`}</small></button>
+                    <button className="saved-workbook-delete" disabled={loadingWorkbookId !== null} aria-label={`从本机移除 ${record.name}`} onClick={() => void deleteSavedWorkbook(record)}><X size={12} /></button>
                   </div>)}</div>
               </div>}
               <div className="explorer-foot">

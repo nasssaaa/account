@@ -77,10 +77,14 @@ button { color: inherit; font: inherit; }
 .saved-workbook-open svg { color: #5994b8; }
 .saved-workbook-open span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .saved-workbook-open small { color: #606060; font-size: 8px; }
+.saved-workbook-open:disabled { cursor: wait; }
+.saved-workbook-row.loading .saved-workbook-open { color: #e1e1e1; }
+.saved-workbook-row.loading .saved-workbook-open svg { animation: workbook-loading-pulse .8s ease-in-out infinite alternate; }
 .saved-workbook-row.current .saved-workbook-open { color: #e1e1e1; }
 .saved-workbook-delete { width: 21px; height: 21px; padding: 0; border: 0; border-radius: 3px; background: transparent; display: grid; place-items: center; color: #666; opacity: 0; }
 .saved-workbook-row:hover .saved-workbook-delete { opacity: 1; }
 .saved-workbook-delete:hover { color: #f0a0a0; background: #492b2b; }
+@keyframes workbook-loading-pulse { from { opacity: .35; } to { opacity: 1; } }
 .explorer-foot { margin-top: auto; padding: 14px 11px; border-top: 1px solid var(--line); }
 .eyebrow { color: #777; text-transform: uppercase; letter-spacing: .08em; font-size: 10px; }
 .fieldset-chip { margin-top: 9px; width: 100%; padding: 0; border: 0; background: transparent; display: flex; align-items: center; gap: 7px; color: #ddd; cursor: pointer; }

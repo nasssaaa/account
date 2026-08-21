@@ -111,6 +111,30 @@ test("number if validates its condition and argument count", () => {
   assert.match(results.get("missing-branch")?.error ?? "", /需要条件、符合时返回值、不符合时返回值三个参数/);
 });
 
+test("start and end return matched cell values in Number formulas", () => {
+  const fields: FieldDefinition[] = [
+    { id: "first", name: "first", type: "number", formula: "start(C, row => row.C is number)" },
+    { id: "last", name: "last", type: "number", formula: "end(C, row => row.C is number)" },
+    { id: "second", name: "second", type: "number", formula: "start(C, value is number, 2)" },
+    { id: "second-last", name: "secondLast", type: "number", formula: "end(C, value is number, 2)" },
+    { id: "difference", name: "difference", type: "number", formula: "end(C, value is number) - start(C, value is number)" },
+  ];
+  const results = evaluateFieldSet(fields, salesSheet);
+  assert.deepEqual(results.get("first")?.value, { kind: "number", value: 128400 });
+  assert.deepEqual(results.get("last")?.value, { kind: "number", value: 201500 });
+  assert.deepEqual(results.get("second")?.value, { kind: "number", value: 96800 });
+  assert.deepEqual(results.get("second-last")?.value, { kind: "number", value: 118900 });
+  assert.deepEqual(results.get("difference")?.value, { kind: "number", value: 73100 });
+});
+
+test("start and end require a numeric matched cell in Number formulas", () => {
+  const fields: FieldDefinition[] = [
+    { id: "text", name: "text", type: "number", formula: "start(A, value is text)" },
+  ];
+  const results = evaluateFieldSet(fields, salesSheet);
+  assert.match(results.get("text")?.error ?? "", /start\(\) 找到的 A1 不是数值单元格/);
+});
+
 test("accepts the original legacy non-null condition wording", () => {
   const list = resolveList("start(A, if(object is not null)):end(A, if(object is not null))", salesSheet);
   assert.equal(list.addresses[0], "A1");

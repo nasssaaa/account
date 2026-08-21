@@ -673,8 +673,12 @@ class NumberExpressionParser {
 
     if (this.source[this.position] === "(") {
       this.position += 1;
-      if (name.toLowerCase() === "if") {
+      const normalizedName = name.toLowerCase();
+      if (normalizedName === "if") {
         return this.callIf(this.readFunctionArgumentSources(name));
+      }
+      if (normalizedName === "start" || normalizedName === "end") {
+        return this.callNumberEndpoint(name, this.readFunctionArgumentSources(name));
       }
       const args: ExpressionValue[] = [];
       this.skipWhitespace();
@@ -739,6 +743,16 @@ class NumberExpressionParser {
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(`if() ${branchName}的返回值必须是 Number：${message}`);
     }
+  }
+
+  private callNumberEndpoint(name: string, args: string[]): number {
+    const endpoint = resolveRangeEndpoint(`${name}(${args.join(", ")})`, this.sheet);
+    const address = `${indexToColumn(endpoint.column)}${endpoint.row + 1}`;
+    const value = valueAt(this.sheet, endpoint.row, endpoint.column);
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      throw new Error(`${name}() 找到的 ${address} 不是数值单元格`);
+    }
+    return value;
   }
 
   private evaluateNumberCondition(source: string): boolean {
@@ -829,8 +843,17 @@ class NumberExpressionParser {
     const args: string[] = [];
     let start = this.position;
     let depth = 0;
+    let quote: "'" | '"' | null = null;
     for (let index = this.position; index < this.source.length; index += 1) {
       const character = this.source[index];
+      if (quote) {
+        if (character === quote && this.source[index - 1] !== "\\") quote = null;
+        continue;
+      }
+      if (character === "'" || character === '"') {
+        quote = character;
+        continue;
+      }
       if (character === "(") depth += 1;
       else if (character === ")") {
         if (depth > 0) {
@@ -845,6 +868,7 @@ class NumberExpressionParser {
         start = index + 1;
       }
     }
+    if (quote) throw new Error(`函数 ${name} 的引号不完整`);
     throw new Error(`函数 ${name} 缺少右括号 )`);
   }
 

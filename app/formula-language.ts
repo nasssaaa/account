@@ -23,7 +23,7 @@ export interface FormulaFunction extends FormulaHelp {
 export const FORMULA_FUNCTIONS: FormulaFunction[] = [
   { name: "start", signature: "start(column, condition, index = 1)", description: "从上往下查找第 index 个符合条件的单元格", detail: "条件支持 and、or、not 和括号分组。第三个参数必须是正整数，省略时为 1。", returns: "Cell", snippet: "start(${1:C}, ${2:value is number}, ${3:1})", availableFor: ["list"] },
   { name: "end", signature: "end(column, condition, index = 1)", description: "从下往上查找倒数第 index 个符合条件的单元格", detail: "条件支持 and、or、not 和括号分组。第三个参数必须是正整数，省略时为 1。", returns: "Cell", snippet: "end(${1:C}, ${2:value is number}, ${3:1})", availableFor: ["list"] },
-  { name: "filter", signature: "filter(column:column, condition)", description: "筛选列中所有符合条件的单元格", detail: "例如 filter(C:C, value is number and value > 0)。", returns: "List", snippet: "filter(${1:C}:${1:C}, ${2:value is number})", availableFor: ["list"] },
+  { name: "filter", signature: "filter(column, row => condition)", description: "按行筛选目标列，可在条件中访问同行其他列", detail: "例如 filter(C, row => row.A == \"华东区\" and row.C > 0)。返回匹配行的 C 列单元格；旧写法 filter(C:C, value is number) 仍兼容。", returns: "List", snippet: "filter(${1:C}, ${2:row} => ${2:row}.${1:C} is number)", availableFor: ["list"] },
   { name: "sum", signature: "sum(list)", description: "求列表中所有数值的总和", detail: "参数必须是 List 字段。", returns: "Number", snippet: "sum(${1:list})", availableFor: ["number"] },
   { name: "average", signature: "average(list)", description: "计算列表中数值的平均值", detail: "空列表或没有数值时会报错。", returns: "Number", snippet: "average(${1:list})", availableFor: ["number"] },
   { name: "count", signature: "count(list)", description: "统计列表中的非空单元格数量", detail: "文本和数值都会计入。", returns: "Number", snippet: "count(${1:list})", availableFor: ["number"] },

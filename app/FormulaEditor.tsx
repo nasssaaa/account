@@ -143,6 +143,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
           tokenizer: {
             root: [
               [/[A-Z]+\d+/, "variable.cell"],
+              [/[\p{L}_][\p{L}\p{N}_]*\.[A-Z]+/u, "variable.column"],
               [/[A-Z]+(?=\s*:\s*[A-Z]+)/, "variable.column"],
               [/[\p{L}_][\p{L}\p{N}_]*(?=\s*\()/u, { cases: { "@functions": "keyword.function", "@default": "identifier" } }],
               [/\b(value|is|not|and|or|null|number|text|string|object|if)\b/i, "keyword"],
@@ -179,7 +180,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
       }
 
       disposables.push(monaco.languages.registerCompletionItemProvider("excel-formula", {
-        triggerCharacters: ["(", ",", ":", " "],
+        triggerCharacters: ["(", ",", ":", ".", " "],
         provideCompletionItems(model, position) {
           const current = latestRef.current;
           const offset = model.getOffsetAt(position);
@@ -199,8 +200,42 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               suggestions.push({ label: String(ordinal), kind: monaco.languages.CompletionItemKind.Value, insertText: String(ordinal), detail: ordinal === 1 ? "第一个 / 倒数第一个（默认）" : `第 ${ordinal} 个 / 倒数第 ${ordinal} 个`, range });
             }
           } else if (conditionContext) {
+            const conditionSource = activeCall?.args[1] ?? "";
+            const lambda = conditionSource.match(/^\s*(?:\(\s*([\p{L}_][\p{L}\p{N}_]*)\s*\)|([\p{L}_][\p{L}\p{N}_]*))\s*=>/u);
+            const rowParameter = lambda?.[1] ?? lambda?.[2];
+            const targetColumn = activeCall?.args[0]?.trim().match(/^([A-Z]+)/i)?.[1]?.toUpperCase() ?? current.columns[0] ?? "A";
+            const targetValue = rowParameter ? `${rowParameter}.${targetColumn}` : "value";
+            if (activeCall?.name === "filter" && !rowParameter) {
+              suggestions.push({
+                label: `row => row.${targetColumn} is number`,
+                kind: monaco.languages.CompletionItemKind.Snippet,
+                insertText: `\${1:row} => \${1:row}.${targetColumn} is number`,
+                insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
+                detail: `逐行筛选并返回 ${targetColumn} 列，可用 row.A 访问同行其他列`,
+                sortText: "0_lambda",
+                range,
+              });
+            }
             for (const condition of FORMULA_CONDITIONS) {
-              suggestions.push({ label: condition.label, kind: monaco.languages.CompletionItemKind.Keyword, insertText: condition.label, detail: condition.description, range });
+              const label = rowParameter ? condition.label.replace(/\bvalue\b/g, targetValue) : condition.label;
+              suggestions.push({ label, kind: monaco.languages.CompletionItemKind.Keyword, insertText: label, detail: condition.description, range });
+            }
+            if (rowParameter) {
+              const referenceSuffix = prefix.match(new RegExp(`${rowParameter}\\.[A-Z]*$`, "i"))?.[0];
+              const referenceStart = referenceSuffix ? model.getPositionAt(offset - referenceSuffix.length) : null;
+              const referenceRange = referenceStart
+                ? new monaco.Range(referenceStart.lineNumber, referenceStart.column, position.lineNumber, position.column)
+                : range;
+              for (const column of current.columns) {
+                suggestions.push({
+                  label: `${rowParameter}.${column}`,
+                  kind: monaco.languages.CompletionItemKind.Field,
+                  insertText: `${rowParameter}.${column}`,
+                  detail: `当前行的 ${column} 列单元格`,
+                  sortText: `0_column_${column}`,
+                  range: referenceRange,
+                });
+              }
             }
             for (const operator of FORMULA_CONDITION_OPERATORS) {
               suggestions.push({ label: operator.label, kind: monaco.languages.CompletionItemKind.Operator, insertText: operator.label, detail: operator.description, sortText: `0_${operator.label}`, range });
@@ -266,7 +301,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
           const parameters = item.name === "start" || item.name === "end"
             ? [{ label: "column", documentation: "目标列，例如 C" }, { label: "condition", documentation: "支持 and、or、not 和括号，例如 value is number and value > 0" }, { label: "index = 1", documentation: item.name === "start" ? "从上往下第几个匹配项，必须是正整数" : "从下往上倒数第几个匹配项，必须是正整数" }]
             : item.name === "filter"
-              ? [{ label: "column:column", documentation: "列范围，例如 C:C" }, { label: "condition", documentation: "筛选条件" }]
+              ? [{ label: "column", documentation: "要返回的目标列，例如 C" }, { label: "row => condition", documentation: "逐行判断；row.A、row.B 可读取同行其他列，例如 row => row.A == \"华东区\"" }]
               : [{ label: "list", documentation: "List 类型字段" }];
           return {
             value: { signatures: [{ label: item.signature, documentation: item.description, parameters }], activeSignature: 0, activeParameter },

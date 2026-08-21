@@ -54,6 +54,47 @@ test("filter supports or, not, grouping, and logical precedence", () => {
   assert.deepEqual(precedence.addresses, ["C3", "C5", "C8"]);
 });
 
+test("filter supports row lambdas and returns cells from the target column", () => {
+  const list = resolveList('filter(C, row => row.A == "华东区")', salesSheet);
+  assert.deepEqual(list.addresses, ["C2", "C6"]);
+  assert.deepEqual(list.values, [128400, 172300]);
+});
+
+test("filter row lambdas combine same-row columns and compound conditions", () => {
+  const regional = resolveList('filter(C, row => row.A == "华东区" and row.C > 150000)', salesSheet);
+  assert.deepEqual(regional.addresses, ["C6"]);
+
+  const compared = resolveList("filter(C, row => row.C is number and row.C > row.D)", salesSheet);
+  assert.deepEqual(compared.addresses, ["C2", "C3", "C4", "C5", "C6", "C7", "C8"]);
+});
+
+test("filter accepts custom and parenthesized lambda parameter names", () => {
+  const custom = resolveList('filter(C, r => r.A == "西南区")', salesSheet);
+  assert.deepEqual(custom.addresses, ["C5"]);
+
+  const parenthesized = resolveList('filter(C, (item) => item.A == "华北区")', salesSheet);
+  assert.deepEqual(parenthesized.addresses, ["C4", "C8"]);
+});
+
+test("filter validates lambda row references and target columns", () => {
+  assert.throws(
+    () => resolveList('filter(C, row => other.A == "华东区")', salesSheet),
+    /未知的行参数：other/,
+  );
+  assert.throws(
+    () => resolveList("filter(C, row => row.Z is number)", salesSheet),
+    /工作表中不存在 Z 列/,
+  );
+  assert.throws(
+    () => resolveList("filter(C:D, row => row.C is number)", salesSheet),
+    /第一个参数必须是单列/,
+  );
+  assert.throws(
+    () => resolveList("filter(C, row => )", salesSheet),
+    /Lambda 条件不能为空/,
+  );
+});
+
 test("logical conditions validate every branch and report incomplete expressions", () => {
   assert.throws(
     () => resolveList("start(C, value is number or unsupported):end(C, value is number)", salesSheet),

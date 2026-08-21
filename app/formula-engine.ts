@@ -37,7 +37,18 @@ function normalizeCondition(condition: string): string {
   return (legacyWrapper?.[1] ?? trimmed).trim();
 }
 
-type ConditionPredicate = (value: CellPrimitive) => boolean;
+interface ConditionEvaluationContext {
+  value: CellPrimitive;
+  row: number;
+  sheet: ParsedSheet;
+}
+
+interface ConditionCompileScope {
+  rowParameter?: string;
+}
+
+type ConditionPredicate = (context: ConditionEvaluationContext) => boolean;
+type OperandResolver = (context: ConditionEvaluationContext) => CellPrimitive;
 
 function isConditionWordCharacter(character: string | undefined): boolean {
   return Boolean(character && /[\p{L}\p{N}_]/u.test(character));
@@ -118,72 +129,111 @@ function unwrapConditionParentheses(source: string): string {
   return expression;
 }
 
-function compileAtomicCondition(condition: string): ConditionPredicate {
-  if (/^(?:value\s*!=\s*null|(?:value|object)\s+is\s+not\s+null)$/i.test(condition)) {
-    return (value) => value !== null && value !== "";
-  }
-  if (/^(?:value\s*==\s*null|(?:value|object)\s+is\s+null)$/i.test(condition)) {
-    return (value) => value === null || value === "";
-  }
-  if (/^value\s+is\s+number$/i.test(condition)) return (value) => typeof value === "number" && Number.isFinite(value);
-  if (/^value\s+is\s+(text|string)$/i.test(condition)) return (value) => typeof value === "string" && value.length > 0;
-
-  const comparison = condition.match(/^value\s*(>=|<=|!=|==|>|<)\s*(.+)$/i);
-  if (!comparison) throw new Error(`暂不支持的条件：${condition}`);
-
-  const [, operator, rawRight] = comparison;
-  let right: string | number | boolean;
-  const trimmed = rawRight.trim();
-  if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) right = Number(trimmed);
-  else if (/^(true|false)$/i.test(trimmed)) right = trimmed.toLowerCase() === "true";
-  else {
-    const quoted = trimmed.match(/^(?:"([\s\S]*)"|'([\s\S]*)')$/);
-    if (!quoted) throw new Error(`条件值需要是数字、布尔值或引号文本：${rawRight}`);
-    right = quoted[1] ?? quoted[2];
-  }
-
-  return (value) => {
-    switch (operator) {
-      case "==": return value === right;
-      case "!=": return value !== right;
-      case ">": return typeof value === typeof right && value! > right!;
-      case ">=": return typeof value === typeof right && value! >= right!;
-      case "<": return typeof value === typeof right && value! < right!;
-      case "<=": return typeof value === typeof right && value! <= right!;
-      default: return false;
-    }
-  };
+function isBlank(value: CellPrimitive): boolean {
+  return value === null || value === "";
 }
 
-function compileConditionExpression(source: string): ConditionPredicate {
+function compileOperand(source: string, scope: ConditionCompileScope): OperandResolver {
+  const operand = source.trim();
+  if (/^value$/i.test(operand)) return (context) => context.value;
+  if (/^null$/i.test(operand)) return () => null;
+  if (/^(true|false)$/i.test(operand)) return () => operand.toLowerCase() === "true";
+  if (/^-?\d+(?:\.\d+)?$/.test(operand)) return () => Number(operand);
+
+  const quoted = operand.match(/^(?:"([\s\S]*)"|'([\s\S]*)')$/);
+  if (quoted) return () => quoted[1] ?? quoted[2];
+
+  const rowReference = operand.match(/^([\p{L}_][\p{L}\p{N}_]*)\.([A-Z]+)$/iu);
+  if (rowReference) {
+    const [, parameter, columnNameSource] = rowReference;
+    if (!scope.rowParameter || parameter.toLowerCase() !== scope.rowParameter.toLowerCase()) {
+      throw new Error(`未知的行参数：${parameter}`);
+    }
+    const columnName = columnNameSource.toUpperCase();
+    const column = columnToIndex(columnName);
+    return (context) => {
+      if (column >= context.sheet.colCount) throw new Error(`工作表中不存在 ${columnName} 列`);
+      return valueAt(context.sheet, context.row, column);
+    };
+  }
+
+  throw new Error(`无法识别的条件值：${source}`);
+}
+
+function compareConditionValues(left: CellPrimitive, right: CellPrimitive, operator: string): boolean {
+  if (left instanceof Date && right instanceof Date) {
+    return compareConditionValues(left.getTime(), right.getTime(), operator);
+  }
+  if (operator === "==") return right === null ? isBlank(left) : left === right;
+  if (operator === "!=") return right === null ? !isBlank(left) : left !== right;
+  if (typeof left === "number" && typeof right === "number") {
+    if (operator === ">") return left > right;
+    if (operator === ">=") return left >= right;
+    if (operator === "<") return left < right;
+    if (operator === "<=") return left <= right;
+  }
+  if (typeof left === "string" && typeof right === "string") {
+    if (operator === ">") return left > right;
+    if (operator === ">=") return left >= right;
+    if (operator === "<") return left < right;
+    if (operator === "<=") return left <= right;
+  }
+  return false;
+}
+
+function compileAtomicCondition(condition: string, scope: ConditionCompileScope): ConditionPredicate {
+  if (/^object\s+is\s+not\s+null$/i.test(condition)) return (context) => !isBlank(context.value);
+  if (/^object\s+is\s+null$/i.test(condition)) return (context) => isBlank(context.value);
+
+  const typeCheck = condition.match(/^(.+?)\s+is\s+(not\s+null|null|number|text|string)$/i);
+  if (typeCheck) {
+    const resolveValue = compileOperand(typeCheck[1], scope);
+    const check = typeCheck[2].toLowerCase().replace(/\s+/g, " ");
+    return (context) => {
+      const value = resolveValue(context);
+      if (check === "not null") return !isBlank(value);
+      if (check === "null") return isBlank(value);
+      if (check === "number") return typeof value === "number" && Number.isFinite(value);
+      return typeof value === "string" && value.length > 0;
+    };
+  }
+
+  const comparison = condition.match(/^(.+?)\s*(>=|<=|!=|==|>|<)\s*(.+)$/i);
+  if (!comparison) throw new Error(`暂不支持的条件：${condition}`);
+  const resolveLeft = compileOperand(comparison[1], scope);
+  const resolveRight = compileOperand(comparison[3], scope);
+  return (context) => compareConditionValues(resolveLeft(context), resolveRight(context), comparison[2]);
+}
+
+function compileConditionExpression(source: string, scope: ConditionCompileScope): ConditionPredicate {
   const expression = unwrapConditionParentheses(source);
   if (!expression) throw new Error("条件表达式不能为空");
 
   const alternatives = splitTopLevelLogical(expression, "or");
   if (alternatives.length > 1) {
-    const predicates = alternatives.map(compileConditionExpression);
-    return (value) => predicates.map((predicate) => predicate(value)).some(Boolean);
+    const predicates = alternatives.map((part) => compileConditionExpression(part, scope));
+    return (context) => predicates.some((predicate) => predicate(context));
   }
 
   const requirements = splitTopLevelLogical(expression, "and");
   if (requirements.length > 1) {
-    const predicates = requirements.map(compileConditionExpression);
-    return (value) => predicates.map((predicate) => predicate(value)).every(Boolean);
+    const predicates = requirements.map((part) => compileConditionExpression(part, scope));
+    return (context) => predicates.every((predicate) => predicate(context));
   }
 
   const negation = expression.match(/^not\b/i);
   if (negation) {
     const remainder = expression.slice(negation[0].length).trim();
     if (!remainder) throw new Error("not 后面缺少条件");
-    const predicate = compileConditionExpression(remainder);
-    return (value) => !predicate(value);
+    const predicate = compileConditionExpression(remainder, scope);
+    return (context) => !predicate(context);
   }
 
-  return compileAtomicCondition(expression);
+  return compileAtomicCondition(expression, scope);
 }
 
-function compileCondition(source: string): ConditionPredicate {
-  return compileConditionExpression(normalizeCondition(source));
+function compileCondition(source: string, scope: ConditionCompileScope = {}): ConditionPredicate {
+  return compileConditionExpression(normalizeCondition(source), scope);
 }
 
 function makeRange(
@@ -281,11 +331,11 @@ function resolveRangeEndpoint(source: string, sheet: ParsedSheet): CellReference
 
   if (direction === "start") {
     for (let row = 0; row < sheet.rowCount; row += 1) {
-      if (matchesCondition(valueAt(sheet, row, column)) && ++matchedCount === ordinal) return { row, column };
+      if (matchesCondition({ value: valueAt(sheet, row, column), row, sheet }) && ++matchedCount === ordinal) return { row, column };
     }
   } else {
     for (let row = sheet.rowCount - 1; row >= 0; row -= 1) {
-      if (matchesCondition(valueAt(sheet, row, column)) && ++matchedCount === ordinal) return { row, column };
+      if (matchesCondition({ value: valueAt(sheet, row, column), row, sheet }) && ++matchedCount === ordinal) return { row, column };
     }
   }
   const orderLabel = direction === "start" ? `第 ${ordinal} 个` : `倒数第 ${ordinal} 个`;
@@ -302,17 +352,31 @@ export function resolveList(formula: string, sheet: ParsedSheet): ListValue {
     return makeRange(sheet, start.row, start.column, end.row, end.column);
   }
 
-  const filtered = source.match(/^filter\(\s*([A-Z]+):\1\s*,\s*(.+)\)$/i);
+  const filtered = source.match(/^filter\s*\(([\s\S]*)\)$/i);
   if (filtered) {
-    const column = columnToIndex(filtered[1]);
-    if (column >= sheet.colCount) throw new Error(`工作表中不存在 ${filtered[1].toUpperCase()} 列`);
-    const matchesCondition = compileCondition(filtered[2]);
+    const args = splitTopLevelArguments(filtered[1]);
+    if (args.length !== 2 || args.some((argument) => !argument)) {
+      throw new Error("filter() 需要目标列和 Lambda 条件两个参数");
+    }
+    const target = args[0].match(/^([A-Z]+)(?:\s*:\s*([A-Z]+))?$/i);
+    if (!target || (target[2] && target[1].toUpperCase() !== target[2].toUpperCase())) {
+      throw new Error("filter() 第一个参数必须是单列，例如 C（旧写法 C:C 也支持）");
+    }
+    const columnName = target[1].toUpperCase();
+    const column = columnToIndex(columnName);
+    if (column >= sheet.colCount) throw new Error(`工作表中不存在 ${columnName} 列`);
+
+    const lambda = args[1].match(/^(?:\(\s*([\p{L}_][\p{L}\p{N}_]*)\s*\)|([\p{L}_][\p{L}\p{N}_]*))\s*=>\s*([\s\S]*)$/u);
+    const rowParameter = lambda?.[1] ?? lambda?.[2];
+    const condition = lambda?.[3] ?? args[1];
+    if (rowParameter && !condition.trim()) throw new Error("filter() 的 Lambda 条件不能为空");
+    const matchesCondition = compileCondition(condition, rowParameter ? { rowParameter } : {});
     const addresses: string[] = [];
     const values: CellPrimitive[] = [];
     for (let row = 0; row < sheet.rowCount; row += 1) {
       const value = valueAt(sheet, row, column);
-      if (matchesCondition(value)) {
-        addresses.push(`${indexToColumn(column)}${row + 1}`);
+      if (matchesCondition({ value, row, sheet })) {
+        addresses.push(`${columnName}${row + 1}`);
         values.push(value);
       }
     }

@@ -19,3 +19,9 @@ test("engine errors highlight the field that caused the problem", () => {
 test("formula help is case insensitive", () => {
   assert.equal(formulaHelpForName("AVERAGE")?.returns, "Number");
 });
+
+test("filter help recommends a row-aware lambda", () => {
+  const help = formulaHelpForName("filter");
+  assert.equal(help?.signature, "filter(column, row => condition)");
+  assert.match(help?.detail ?? "", /row\.A/);
+});

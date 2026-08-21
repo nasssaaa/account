@@ -14,6 +14,22 @@ export interface SavedWorkbookSummary {
   updatedAt: number;
 }
 
+const legacyWorkbookCache = new Map<string, SavedWorkbookRecord>();
+
+function isSavedWorkbookRecord(value: SavedWorkbookSummary | SavedWorkbookRecord): value is SavedWorkbookRecord {
+  return "workbook" in value;
+}
+
+export function toSavedWorkbookSummary(value: SavedWorkbookSummary | SavedWorkbookRecord): SavedWorkbookSummary {
+  if (!isSavedWorkbookRecord(value)) return value;
+  return {
+    id: value.id,
+    name: value.workbook.name,
+    sheetCount: value.workbook.sheets.length,
+    updatedAt: value.updatedAt,
+  };
+}
+
 export interface WorkbookFieldSetBinding {
   workbookId: string;
   fieldSetId: string;
@@ -177,11 +193,18 @@ export async function removeFieldSet(id: string): Promise<void> {
 
 export async function loadSavedWorkbooks(): Promise<SavedWorkbookSummary[]> {
   await ensureFileStorageReady();
-  return apiRequest<SavedWorkbookSummary[]>("/workbooks");
+  const saved = await apiRequest<Array<SavedWorkbookSummary | SavedWorkbookRecord>>("/workbooks");
+  legacyWorkbookCache.clear();
+  return saved.map((value) => {
+    if (isSavedWorkbookRecord(value)) legacyWorkbookCache.set(value.id, value);
+    return toSavedWorkbookSummary(value);
+  });
 }
 
 export async function loadSavedWorkbook(id: string): Promise<SavedWorkbookRecord> {
   await ensureFileStorageReady();
+  const legacy = legacyWorkbookCache.get(id);
+  if (legacy) return legacy;
   return apiRequest<SavedWorkbookRecord>(`/workbooks/${encodeURIComponent(id)}`);
 }
 
@@ -195,15 +218,18 @@ export async function persistWorkbook(workbook: ParsedWorkbook, sourceFile?: Fil
     });
   }
   const record = { id: workbook.id, workbook, updatedAt: Date.now() };
-  return apiRequest<SavedWorkbookSummary>(`/workbooks/${encodeURIComponent(workbook.id)}`, {
+  const saved = await apiRequest<SavedWorkbookSummary | SavedWorkbookRecord>(`/workbooks/${encodeURIComponent(workbook.id)}`, {
     method: "PUT",
     ...jsonBody(record),
   });
+  if (isSavedWorkbookRecord(saved)) legacyWorkbookCache.set(saved.id, saved);
+  return toSavedWorkbookSummary(saved);
 }
 
 export async function removeSavedWorkbook(id: string): Promise<void> {
   await ensureFileStorageReady();
   await apiRequest(`/workbooks/${encodeURIComponent(id)}`, { method: "DELETE" });
+  legacyWorkbookCache.delete(id);
 }
 
 export async function loadWorkbookFieldSetBindings(): Promise<WorkbookFieldSetBinding[]> {

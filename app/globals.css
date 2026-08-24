@@ -42,6 +42,7 @@ button { color: inherit; font: inherit; }
 .workspace { height: calc(100vh - 38px); display: grid; grid-template-columns: 44px 218px minmax(520px, 1fr) 308px; }
 .workspace.variable-collapsed { grid-template-columns: 44px 218px minmax(520px, 1fr); }
 .workspace.variable-collapsed .variable-panel { display: none; }
+.workspace.formula-wiki-mode { grid-template-columns: 44px 218px minmax(0, 1fr); }
 .activitybar { background: #181818; border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; padding: 6px 0 8px; }
 .activity { position: relative; width: 44px; height: 45px; display: grid; place-items: center; border: 0; background: transparent; color: #8f8f8f; cursor: pointer; }
 .activity:hover { color: #e2e2e2; }
@@ -226,6 +227,86 @@ button { color: inherit; font: inherit; }
 .formula-reference small { grid-column: 1 / -1; color: #777; font-size: 9px; line-height: 1.45; }
 .formula-foot { padding: 9px 10px; }
 .formula-foot .import-button { width: 100%; margin: 0; }
+
+.formula-wiki-nav { min-height: 0; padding: 4px 7px 12px; display: grid; align-content: start; gap: 2px; overflow-y: auto; }
+.formula-wiki-nav > span { padding: 13px 7px 5px; color: #696969; font-size: 8px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
+.formula-wiki-nav button { min-width: 0; min-height: 28px; padding: 0 7px; display: flex; align-items: center; gap: 7px; border: 0; border-radius: 4px; background: transparent; color: #aaa; text-align: left; }
+.formula-wiki-nav button:hover { background: #2d2d2d; color: #eee; }
+.formula-wiki-nav button > svg { flex: 0 0 auto; color: #777; }
+.formula-wiki-nav button > code { color: #dcdcaa; font: 10px var(--font-geist-mono); }
+.formula-wiki-nav button > small { margin-left: auto; overflow: hidden; color: #606060; font-size: 7px; text-overflow: ellipsis; white-space: nowrap; }
+
+.formula-wiki-stage { min-width: 0; min-height: 0; display: grid; grid-template-rows: 38px minmax(0, 1fr); background: #181818; }
+.formula-wiki-header { min-width: 0; padding: 0 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid #333; background: #202020; }
+.formula-wiki-breadcrumb { min-width: 0; display: flex; align-items: center; gap: 8px; color: #666; font-size: 10px; }
+.formula-wiki-breadcrumb button { height: 26px; padding: 0 7px; display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 4px; background: transparent; color: #aaa; }
+.formula-wiki-breadcrumb button:hover { color: #fff; background: #303030; }
+.formula-wiki-breadcrumb span:last-child { color: #bdbdbd; }
+.formula-wiki-create { height: 27px; padding: 0 10px; display: inline-flex; align-items: center; gap: 5px; border: 1px solid #1d78ad; border-radius: 4px; background: #126a9e; color: white; font-size: 10px; }
+.formula-wiki-create:hover { background: #1681bc; }
+.formula-wiki-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-behavior: smooth; }
+.formula-wiki-content { width: min(1120px, calc(100% - 44px)); margin: 0 auto; padding: 28px 0 54px; }
+.formula-wiki-hero { min-height: 176px; padding: 30px 32px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 30px; border: 1px solid #344651; border-radius: 10px; background: radial-gradient(circle at 92% 12%, rgba(22,137,216,.2), transparent 34%), linear-gradient(145deg, #1b252b, #1c1c1d 62%); box-shadow: 0 18px 55px rgba(0,0,0,.18); }
+.wiki-kicker { display: flex; align-items: center; gap: 7px; color: #7fc4ed; font: 9px var(--font-geist-mono); letter-spacing: .08em; text-transform: uppercase; }
+.formula-wiki-hero h1 { margin: 10px 0 8px; color: #f0f0f0; font-size: 30px; font-weight: 580; letter-spacing: -.035em; }
+.formula-wiki-hero p { max-width: 670px; margin: 0; color: #9fa7ac; font-size: 12px; line-height: 1.75; }
+.wiki-hero-stats { display: grid; grid-template-columns: repeat(3, minmax(72px, 1fr)); gap: 1px; border: 1px solid #33414a; border-radius: 7px; overflow: hidden; background: #33414a; }
+.wiki-hero-stats span { min-width: 82px; padding: 10px 9px; display: grid; gap: 3px; background: #20282d; color: #71808a; font-size: 8px; text-align: center; }
+.wiki-hero-stats strong { color: #d7edf8; font: 17px var(--font-geist-mono); }
+.formula-wiki-search-row { position: sticky; z-index: 4; top: 0; margin: 18px 0 28px; padding: 9px; display: grid; grid-template-columns: minmax(260px, 1fr) auto auto; align-items: center; gap: 10px; border: 1px solid #353535; border-radius: 7px; background: rgba(31,31,31,.94); box-shadow: 0 8px 22px rgba(0,0,0,.24); backdrop-filter: blur(10px); }
+.formula-wiki-search { height: 32px; padding: 0 9px; display: flex; align-items: center; gap: 8px; border: 1px solid #3d3d3d; border-radius: 4px; background: #181818; color: #777; }
+.formula-wiki-search:focus-within { border-color: #1689d8; box-shadow: 0 0 0 1px #1689d8; }
+.formula-wiki-search input { min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; color: #ddd; font-size: 11px; }
+.formula-wiki-search button { width: 23px; height: 23px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 3px; background: transparent; color: #777; }
+.formula-wiki-search button:hover { color: #eee; background: #333; }
+.formula-wiki-filters { padding: 2px; display: flex; border: 1px solid #3a3a3a; border-radius: 5px; background: #191919; }
+.formula-wiki-filters button { height: 26px; padding: 0 9px; border: 0; border-radius: 3px; background: transparent; color: #777; font-size: 9px; }
+.formula-wiki-filters button.active { background: #2d4f63; color: #d4efff; }
+.formula-wiki-search-row > small { padding-right: 4px; color: #666; font-size: 9px; white-space: nowrap; }
+.formula-wiki-section { margin-top: 32px; scroll-margin-top: 70px; }
+.wiki-section-title { margin-bottom: 14px; display: flex; align-items: center; gap: 9px; color: #83b9d8; }
+.wiki-section-title h2 { margin: 0; color: #dedede; font-size: 17px; font-weight: 570; }
+.wiki-section-title p { margin: 3px 0 0; color: #727272; font-size: 9px; }
+.wiki-topic-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.wiki-topic-card { min-width: 0; min-height: 190px; padding: 15px; display: flex; flex-direction: column; border: 1px solid #363636; border-radius: 7px; background: #202020; }
+.wiki-topic-card:hover { border-color: #465560; background: #222426; }
+.wiki-topic-card > span { align-self: flex-start; padding: 3px 6px; border-radius: 3px; background: #25343d; color: #8ec7e7; font: 8px var(--font-geist-mono); }
+.wiki-topic-card h3 { margin: 10px 0 6px; color: #ddd; font-size: 12px; font-weight: 580; }
+.wiki-topic-card p { margin: 0; color: #858585; font-size: 9px; line-height: 1.65; }
+.wiki-topic-card > div { margin-top: auto; padding-top: 12px; display: grid; gap: 4px; }
+.wiki-topic-card code { padding: 5px 7px; overflow: hidden; border-radius: 3px; background: #181818; color: #9cdcfe; font: 8px var(--font-geist-mono); text-overflow: ellipsis; white-space: nowrap; }
+.wiki-function-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px; }
+.wiki-function-card { min-width: 0; padding: 17px; border: 1px solid #373737; border-radius: 8px; background: #202020; scroll-margin-top: 62px; }
+.wiki-function-card:hover { border-color: #4b4b4b; }
+.wiki-function-card > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.wiki-function-card > header > div { display: flex; align-items: center; gap: 8px; }
+.wiki-function-card > header > div > code { color: #dcdcaa; font: 16px var(--font-geist-mono); }
+.wiki-function-card > header > div > div { display: flex; gap: 4px; }
+.wiki-function-card > header > span { color: #696969; font-size: 8px; text-align: right; }
+.wiki-function-card > header > span strong { display: block; margin-top: 3px; color: #4ec9b0; font: 9px var(--font-geist-mono); }
+.wiki-function-card > h3 { margin: 13px 0 8px; color: #d1d1d1; font-size: 11px; font-weight: 560; }
+.wiki-signature { display: block; padding: 9px 10px; overflow-x: auto; border: 1px solid #303030; border-radius: 4px; background: #181818; color: #dcdcaa; font: 9px var(--font-geist-mono); white-space: nowrap; }
+.wiki-function-card > p { min-height: 45px; margin: 10px 0; color: #838383; font-size: 9px; line-height: 1.65; }
+.wiki-parameter-table { border-top: 1px solid #303030; }
+.wiki-parameter-table > div { min-height: 30px; padding: 6px 2px; display: grid; grid-template-columns: 78px 80px minmax(0, 1fr); align-items: start; gap: 6px; border-bottom: 1px solid #2d2d2d; }
+.wiki-parameter-table code { color: #9cdcfe; font: 8px var(--font-geist-mono); }
+.wiki-parameter-table span { color: #c586c0; font: 8px var(--font-geist-mono); }
+.wiki-parameter-table p { margin: 0; color: #777; font-size: 8px; line-height: 1.45; }
+.wiki-example { margin-top: 12px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 7px; }
+.wiki-example > span { color: #666; font-size: 8px; }
+.wiki-example > code { min-width: 0; padding: 8px; overflow: hidden; border-radius: 4px; background: #18221e; color: #89d185; font: 8px var(--font-geist-mono); text-overflow: ellipsis; white-space: nowrap; }
+.wiki-example > button { height: 28px; padding: 0 8px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid #3c3c3c; border-radius: 4px; background: #292929; color: #aaa; font-size: 8px; }
+.wiki-example > button:hover { border-color: #5a5a5a; color: #fff; }
+.wiki-condition-grid { display: grid; grid-template-columns: 1.4fr .8fr; gap: 12px; }
+.wiki-condition-grid article { padding: 16px; border: 1px solid #363636; border-radius: 7px; background: #202020; }
+.wiki-condition-grid h3 { margin: 0 0 10px; display: flex; align-items: center; gap: 6px; color: #ccc; font-size: 11px; }
+.wiki-condition-grid article > div { min-height: 29px; padding: 6px 3px; display: grid; grid-template-columns: minmax(160px, .8fr) 1fr; align-items: center; gap: 10px; border-top: 1px solid #2e2e2e; }
+.wiki-condition-grid code { color: #c586c0; font: 8px var(--font-geist-mono); }
+.wiki-condition-grid span { color: #747474; font-size: 8px; }
+.formula-wiki-empty { min-height: 280px; display: grid; place-content: center; justify-items: center; color: #666; text-align: center; }
+.formula-wiki-empty h2 { margin: 13px 0 5px; color: #bbb; font-size: 15px; }
+.formula-wiki-empty p { margin: 0; font-size: 10px; }
+.formula-wiki-empty button { margin-top: 15px; height: 28px; padding: 0 11px; border: 1px solid #444; border-radius: 4px; background: #292929; color: #bbb; font-size: 9px; }
 
 .toast { position: fixed; z-index: 80; right: 18px; bottom: 18px; max-width: 360px; min-height: 38px; padding: 8px 9px 8px 11px; display: grid; grid-template-columns: 18px 1fr 22px; align-items: center; gap: 7px; border: 1px solid #3b3b3b; border-radius: 6px; background: #2b2b2b; color: #ddd; box-shadow: 0 12px 32px rgba(0,0,0,.42); font-size: 11px; }
 .toast.success > span { color: #89d185; }
@@ -474,4 +555,21 @@ button { color: inherit; font: inherit; }
   .formula-workspace { grid-template-columns: 1fr; }
   .formula-help-panel { max-height: 180px; border-top: 1px solid #3b3b3b; border-left: 0; }
   .formula-dialog-meta { grid-template-columns: 180px minmax(260px, 1fr); }
+  .workspace.formula-wiki-mode { grid-template-columns: 44px minmax(0, 1fr); }
+  .formula-wiki-content { width: min(calc(100% - 28px), 900px); }
+  .formula-wiki-hero { grid-template-columns: 1fr; }
+  .wiki-hero-stats { width: 100%; }
+  .wiki-topic-grid, .wiki-function-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 620px) {
+  .formula-wiki-content { width: calc(100% - 20px); padding-top: 14px; }
+  .formula-wiki-header { padding: 0 8px; }
+  .formula-wiki-hero { padding: 22px 19px; }
+  .formula-wiki-hero h1 { font-size: 25px; }
+  .formula-wiki-search-row { position: static; grid-template-columns: 1fr; }
+  .formula-wiki-search-row > small { display: none; }
+  .formula-wiki-filters { justify-self: start; }
+  .wiki-topic-grid, .wiki-function-list, .wiki-condition-grid { grid-template-columns: 1fr; }
+  .wiki-hero-stats span { min-width: 0; }
 }

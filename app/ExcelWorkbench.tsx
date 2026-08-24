@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  AlertCircle, Braces, Check, ChevronDown, CirclePlus, Clipboard, Copy, FileJson,
+  AlertCircle, BookOpen, Braces, Check, ChevronDown, CirclePlus, Clipboard, Copy, FileJson,
   FilePlus2, FileSpreadsheet, FolderOpen, FunctionSquare, Layers3, Link2,
   MoreHorizontal, PanelRight, Pencil, Plus, Save, Search, Settings,
   Star, TableProperties, Trash2, X,
@@ -26,6 +26,7 @@ import {
 } from "./fieldset-storage";
 import { columnToIndex, evaluateFieldSet, indexToColumn } from "./formula-engine";
 import FormulaEditor, { type FormulaEditorHandle } from "./FormulaEditor";
+import FormulaWiki from "./FormulaWiki";
 import {
   diagnosticFromError, FORMULA_CONDITIONS, FORMULA_FUNCTIONS, syntaxDiagnostics,
   type FormulaEditorDiagnostic, type FormulaHelp,
@@ -846,10 +847,10 @@ export default function ExcelWorkbench() {
       <header className="titlebar">
         <div className="brand-mark"><TableProperties size={16} /></div>
         <div className="app-name">Excel 字段解析器</div>
-        <div className="command-center"><Search size={14} /><span>{workbook.name}</span></div>
+        <div className="command-center"><Search size={14} /><span>{explorerMode === "formulas" ? "公式 Wiki" : workbook.name}</span></div>
         <div className="title-actions">
           <span className="saved-state"><Check size={13} /> {savedWorkbooks.some((item) => item.id === workbook.id) ? "已保存到文件" : "本地文件模式"}</span>
-          <button className={isVariablePanelOpen ? "active" : ""} aria-label={isVariablePanelOpen ? "收起右侧字段面板" : "展开右侧字段面板"} aria-pressed={isVariablePanelOpen} onClick={() => setIsVariablePanelOpen((current) => !current)}><PanelRight size={16} /></button>
+          {explorerMode !== "formulas" && <button className={isVariablePanelOpen ? "active" : ""} aria-label={isVariablePanelOpen ? "收起右侧字段面板" : "展开右侧字段面板"} aria-pressed={isVariablePanelOpen} onClick={() => setIsVariablePanelOpen((current) => !current)}><PanelRight size={16} /></button>}
           <button data-menu-trigger aria-label="更多操作" aria-expanded={actionMenu === "app"} onClick={() => setActionMenu((current) => current === "app" ? null : "app")}><MoreHorizontal size={17} /></button>
         </div>
       </header>
@@ -868,14 +869,14 @@ export default function ExcelWorkbench() {
         <span className="popover-label">工作簿操作</span>
         <button onClick={() => { fileInputRef.current?.click(); setActionMenu(null); }}><FolderOpen size={14} /> 批量导入工作簿</button>
         <button onClick={() => { setExplorerMode("fieldsets"); setActionMenu(null); }}><Layers3 size={14} /> 打开字段集库</button>
-        <button onClick={() => { setExplorerMode("formulas"); setActionMenu(null); }}><Braces size={14} /> 打开公式参考</button>
+        <button onClick={() => { setExplorerMode("formulas"); setActionMenu(null); }}><Braces size={14} /> 打开公式 Wiki</button>
       </section>}
 
-      <section className={`workspace ${isVariablePanelOpen ? "" : "variable-collapsed"}`}>
+      <section className={`workspace ${isVariablePanelOpen ? "" : "variable-collapsed"} ${explorerMode === "formulas" ? "formula-wiki-mode" : ""}`}>
         <aside className="activitybar">
           <button className={`activity ${explorerMode === "workbook" ? "active" : ""}`} aria-label="工作簿" onClick={() => setExplorerMode("workbook")}><FileSpreadsheet size={21} /></button>
           <button className={`activity ${explorerMode === "fieldsets" ? "active" : ""}`} aria-label="字段集" onClick={() => setExplorerMode("fieldsets")}><Layers3 size={21} /></button>
-          <button className={`activity ${explorerMode === "formulas" ? "active" : ""}`} aria-label="公式参考" onClick={() => setExplorerMode("formulas")}><Braces size={21} /></button>
+          <button className={`activity ${explorerMode === "formulas" ? "active" : ""}`} aria-label="公式 Wiki" title="公式 Wiki" onClick={() => setExplorerMode("formulas")}><Braces size={21} /></button>
           <span className="activity-spacer" />
           <button className={`activity ${isSettingsOpen ? "active" : ""}`} aria-label="工作台设置" aria-pressed={isSettingsOpen} onClick={() => setIsSettingsOpen(true)}><Settings size={20} /></button>
         </aside>
@@ -930,23 +931,23 @@ export default function ExcelWorkbench() {
             </>
           ) : (
             <>
-              <div className="panel-heading"><span>公式参考</span><FunctionSquare size={15} /></div>
-              <div className="formula-reference">
-                <section><span className="type-pill list">LIST</span><strong>动态列表</strong><code>start(C, row =&gt; row.A == &quot;华东区&quot;, 1):end(C, row =&gt; row.C is number, 1)</code><small>用冒号连接时组成范围；在 List 公式中单独使用时是只含匹配单元格的列表</small></section>
-                <section><span className="type-pill list">LIST</span><strong>按行筛选</strong><code>filter(C, row =&gt; row.A == &quot;华东区&quot; and row.C &gt; 0)</code><small>逐行判断，row.A 可读取目标单元格同行的其他列；返回匹配行的 C 列</small></section>
-                <section><span className="type-pill list">LIST</span><strong>逐行转换</strong><code>map(filter(C, row =&gt; row.C is number), row =&gt; row.C - row.D)</code><small>可先筛掉表头；地址保持不变，值替换为每行表达式结果</small></section>
-                <section><span className="type-pill list">LIST</span><strong>列表字面量</strong><code>[A1:A10, C1, income]</code><small>[] 表示空列表；可按顺序组合单元格、范围、filter/map 和已有 List 字段</small></section>
-                <section><span className="type-pill list">LIST</span><strong>条件列表</strong><code>if(mode &gt; 0, income, cost)</code><small>命中的返回分支可用 []、范围、start/end、filter/map、List 字段或嵌套 List if</small></section>
-                <section><span className="type-pill number">NUMBER</span><strong>列表聚合</strong><code>sum(income) - sum(cost)</code><small>支持 sum、average、count、min、max</small></section>
-                <section><span className="type-pill number">NUMBER</span><strong>首尾数值</strong><code>end(C, row =&gt; row.C is number, 1) - start(C, row =&gt; row.C is number, 1)</code><small>start/end 在 Number 公式中单独使用时返回匹配单元格里的数值</small></section>
-                <section><span className="type-pill number">NUMBER</span><strong>条件返回</strong><code>if(I5 is number, I5, 0)</code><small>支持类型判断、比较、and、or、not；两个返回分支必须是 Number</small></section>
-                <section><span className="type-pill number">NUMBER</span><strong>字段运算</strong><code>revenue * rate + adjustment</code><small>Number 字段之间支持 + - * / 和括号</small></section>
-              </div>
+              <div className="panel-heading"><span>公式 Wiki</span><BookOpen size={15} /></div>
+              <nav className="formula-wiki-nav" aria-label="公式 Wiki 目录">
+                <span>入门</span>
+                <button onClick={() => document.getElementById("formula-wiki-start")?.scrollIntoView({ behavior: "smooth" })}><BookOpen size={14} /> Wiki 首页</button>
+                <button onClick={() => document.getElementById("formula-wiki-syntax")?.scrollIntoView({ behavior: "smooth" })}><Braces size={14} /> 语法基础</button>
+                <button onClick={() => document.getElementById("formula-wiki-conditions")?.scrollIntoView({ behavior: "smooth" })}><FunctionSquare size={14} /> 条件速查</button>
+                <span>函数</span>
+                {FORMULA_FUNCTIONS.map((item) => <button key={item.name} onClick={() => document.getElementById(`wiki-function-${item.name}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}><code>{item.name}()</code><small>{item.returns}</small></button>)}
+              </nav>
               <div className="explorer-foot formula-foot"><button className="import-button" onClick={openCreateField}><Plus size={14} /> 新建公式字段</button></div>
             </>
           )}
         </aside>
 
+        {explorerMode === "formulas"
+          ? <FormulaWiki onBack={() => setExplorerMode("workbook")} onCreateField={openCreateField} />
+          : <>
         <section className="sheet-stage">
           <div className="sheet-toolbar"><div className="cell-reference">{selectedRangeAddress}</div><div className="formula-bar"><FunctionSquare size={16} /><span>{selectedCellData?.formula ? `=${selectedCellData.formula}` : selectedCellData?.display ?? ""}</span>{selectedRangeSize > 1 && <small>{selectedRangeSize} 个单元格</small>}</div></div>
           <div ref={gridWrapRef} className="grid-wrap">
@@ -1015,6 +1016,7 @@ export default function ExcelWorkbench() {
           <button className="new-field" onClick={activeFieldSet ? openCreateField : () => setIsFieldSetNameOpen(true)}><Plus size={15} /> {activeFieldSet ? "新建字段" : "新建字段集"}</button>
           <div className="panel-note"><span className={`status-dot ${activeFieldSet && successCount !== activeFieldSet.fields.length ? "warning" : ""}`} /> {activeFieldSet ? `${successCount}/${activeFieldSet.fields.length} 个字段计算正常` : "等待创建字段集"}</div>
         </aside>
+          </>}
       </section>
 
       {notice && <div className={`toast ${notice.kind}`}><span>{notice.kind === "error" ? <AlertCircle size={15} /> : <Check size={15} />}</span>{notice.text}<button onClick={() => setNotice(null)}><X size={14} /></button></div>}

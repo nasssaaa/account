@@ -20,6 +20,7 @@ const functionExamples: Record<string, string> = {
   end: "end(C, row => row.C is number, 2)",
   filter: 'filter(C, row => row.A == "华东区" and row.C > 0)',
   map: "map(filter(C, row => row.C is number), row => row.C - row.D)",
+  offset: "income.offset(1).dropLast()",
   dropFirst: "income.dropFirst(2).dropLast()",
   dropLast: "income.dropLast(2).dropFirst()",
   if: "if(mode > 0, start(C, row => row.C is number), end(C, row => row.C is number))",
@@ -49,6 +50,7 @@ const functionParameters: Record<string, FormulaParameterDoc[]> = {
     { name: "column/list", type: "Column / List", description: "要逐行转换的列或已有列表" },
     { name: "expression", type: "Lambda", description: "每行的新值表达式，可读取同行其他列" },
   ],
+  offset: [{ name: "rows", type: "整数", description: "整体移动的行数；正数向下，负数向上，0 不移动" }],
   dropFirst: [{ name: "count", type: "非负整数", description: "从开头舍弃的元素数量，默认 1" }],
   dropLast: [{ name: "count", type: "非负整数", description: "从末尾舍弃的元素数量，默认 1" }],
   if: [
@@ -75,8 +77,8 @@ const syntaxTopics = [
     id: "lists",
     title: "列表字面量",
     type: "List",
-    description: "方括号创建列表，可组合单元格、范围、List 字段和其他 List 公式；[] 是空列表。List 后可链式调用 dropFirst() 和 dropLast() 裁剪两端。",
-    examples: ["[]", "[A1:A10, C1, income]", "income.dropFirst().dropLast(2)"],
+    description: "方括号创建列表，可组合单元格、范围、List 字段和其他 List 公式；[] 是空列表。List 后可链式调用 offset() 移动引用，或用 dropFirst()、dropLast() 裁剪两端。",
+    examples: ["[]", "[A1:A10, C1, income]", "income.offset(-1).dropFirst().dropLast(2)"],
   },
   {
     id: "fields",

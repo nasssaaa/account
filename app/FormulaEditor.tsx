@@ -233,6 +233,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
           const ifContext = Boolean(activeCall?.name === "if");
           const columnContext = Boolean(activeCall && ["start", "end", "filter", "map"].includes(activeCall.name) && activeArgument === 0);
           const listArgumentContext = Boolean(activeCall && ["sum", "average", "avg", "count", "min", "max"].includes(activeCall.name) && activeArgument === 0);
+          const listMethodOffsetContext = Boolean(activeCall?.name === "offset" && activeArgument === 0);
           const listMethodCountContext = Boolean(activeCall && ["dropfirst", "droplast"].includes(activeCall.name) && activeArgument === 0);
           const listMethodContext = Boolean(
             prefix.match(/\.[\p{L}_\p{N}]*$/u)
@@ -240,7 +241,18 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
             && (current.fieldType === "list" || listArgumentContext),
           );
 
-          if (listMethodCountContext) {
+          if (listMethodOffsetContext) {
+            for (let rowOffset = -5; rowOffset <= 5; rowOffset += 1) {
+              suggestions.push({
+                label: String(rowOffset),
+                kind: monaco.languages.CompletionItemKind.Value,
+                insertText: String(rowOffset),
+                detail: rowOffset === 0 ? "不移动" : rowOffset > 0 ? `向下移动 ${rowOffset} 行` : `向上移动 ${Math.abs(rowOffset)} 行`,
+                sortText: rowOffset === 0 ? "0_offset" : `1_offset_${String(rowOffset + 5).padStart(2, "0")}`,
+                range,
+              });
+            }
+          } else if (listMethodCountContext) {
             for (let count = 0; count <= 5; count += 1) {
               suggestions.push({ label: String(count), kind: monaco.languages.CompletionItemKind.Value, insertText: String(count), detail: count === 0 ? "不舍弃元素" : `舍弃 ${count} 个元素`, range });
             }
@@ -436,8 +448,10 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
                 ? [{ label: "column/list", documentation: "目标列或列表公式，例如 C、filter(C, row => row.C is number)" }, { label: "row => expression", documentation: "逐行计算；例如 row => row.C - row.D，支持同行列引用和四则运算" }]
               : item.name === "if"
                 ? [{ label: "condition", documentation: "支持 I5 is number 等类型判断，以及 >、>=、<、<=、==、!=、and、or、not" }, { label: "whenTrue", documentation: `条件成立时返回的 ${latestRef.current.fieldType === "list" ? "List" : "Number"}` }, { label: "whenFalse", documentation: `条件不成立时返回的 ${latestRef.current.fieldType === "list" ? "List" : "Number"}` }]
-              : item.invocation === "list-method"
-                ? [{ label: "count = 1", documentation: "要舍弃的元素数量，必须是大于等于 0 的整数，默认 1" }]
+              : item.name === "offset"
+                ? [{ label: "rows", documentation: "整数；正数向下移动，负数向上移动，0 保持不变" }]
+                : item.invocation === "list-method"
+                  ? [{ label: "count = 1", documentation: "要舍弃的元素数量，必须是大于等于 0 的整数，默认 1" }]
               : [{ label: "list", documentation: "List 类型字段" }];
           return {
             value: { signatures: [{ label: item.signature, documentation: item.description, parameters }], activeSignature: 0, activeParameter },

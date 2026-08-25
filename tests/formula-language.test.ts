@@ -81,6 +81,15 @@ test("List trimming methods document chain syntax and optional counts", () => {
   assert.equal(dropLast?.returns, "List");
 });
 
+test("offset help documents signed row movement as a List method", () => {
+  const offset = FORMULA_FUNCTIONS.find((item) => item.name === "offset");
+  assert.equal(offset?.invocation, "list-method");
+  assert.equal(offset?.signature, "list.offset(rows)");
+  assert.match(offset?.detail ?? "", /正数向下、负数向上/);
+  assert.match(offset?.detail ?? "", /A2:A5\.offset\(1\).*A3:A6/);
+  assert.equal(offset?.returns, "List");
+});
+
 test("if help documents type-matched conditional results", () => {
   const help = formulaHelpForName("if");
   assert.equal(help?.signature, "if(condition, whenTrue, whenFalse)");

@@ -215,6 +215,46 @@ test("dropFirst and dropLast trim Lists and support chaining", () => {
   assert.deepEqual(resolveList(`${source}.dropLast(99)`, salesSheet), { kind: "list", addresses: [], values: [] });
 });
 
+test("offset moves every List cell reference by signed row counts and reloads values", () => {
+  assert.deepEqual(resolveList("A2:A5.offset(1)", salesSheet), {
+    kind: "list",
+    addresses: ["A3", "A4", "A5", "A6"],
+    values: ["华南区", "华北区", "西南区", "华东区"],
+  });
+  assert.deepEqual(resolveList("A2:A5.offset(-1)", salesSheet), {
+    kind: "list",
+    addresses: ["A1", "A2", "A3", "A4"],
+    values: ["区域", "华东区", "华南区", "华北区"],
+  });
+  assert.deepEqual(resolveList("[A2, C3].offset(+2).dropLast()", salesSheet), {
+    kind: "list",
+    addresses: ["A4"],
+    values: ["华北区"],
+  });
+});
+
+test("offset works on List fields and inside Number aggregates", () => {
+  const fields: FieldDefinition[] = [
+    { id: "income", name: "income", type: "list", formula: "C2:C4" },
+    { id: "next", name: "next", type: "list", formula: "income.offset(1)" },
+    { id: "next-total", name: "nextTotal", type: "number", formula: "sum(income.offset(1))" },
+  ];
+  const results = evaluateFieldSet(fields, salesSheet);
+  assert.deepEqual(results.get("next")?.value, {
+    kind: "list",
+    addresses: ["C3", "C4", "C5"],
+    values: [96800, 153600, 87200],
+  });
+  assert.deepEqual(results.get("next-total")?.value, { kind: "number", value: 337600 });
+});
+
+test("offset validates its required integer and Excel row bounds", () => {
+  assert.throws(() => resolveList("A1:A3.offset()", salesSheet), /需要一个行偏移整数/);
+  assert.throws(() => resolveList("A1:A3.offset(1.5)", salesSheet), /参数必须是整数/);
+  assert.throws(() => resolveList("A1:A3.offset(1, 2)", salesSheet), /需要一个行偏移整数/);
+  assert.throws(() => resolveList("A1:A3.offset(-1)", salesSheet), /超出 Excel 有效行号/);
+});
+
 test("chained List methods work on List fields and inside Number aggregates", () => {
   const fields: FieldDefinition[] = [
     { id: "income", name: "income", type: "list", formula: "filter(C, row => row.C is number)" },

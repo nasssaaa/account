@@ -528,23 +528,52 @@ function resolveRangeEndpoint(source: string, sheet: ParsedSheet): CellReference
 
 type SymbolResolver = (name: string) => EvaluatedValue;
 
+const EXCEL_MAX_ROW = 1_048_576;
+
 export function resolveList(formula: string, sheet: ParsedSheet, resolveSymbol?: SymbolResolver): ListValue {
   const source = formula.trim().replace(/;$/, "").trim();
 
-  const chainedMethod = source.match(/^([\s\S]+)\.\s*(dropFirst|dropLast)\s*\(([\s\S]*)\)$/i);
+  const chainedMethod = source.match(/^([\s\S]+)\.\s*(dropFirst|dropLast|offset)\s*\(([\s\S]*)\)$/i);
   if (chainedMethod) {
     const receiver = resolveList(chainedMethod[1], sheet, resolveSymbol);
+    const methodName = chainedMethod[2];
+    const normalizedMethodName = methodName.toLowerCase();
     const argumentSource = chainedMethod[3].trim();
     const args = argumentSource ? splitTopLevelArguments(argumentSource) : [];
+
+    if (normalizedMethodName === "offset") {
+      if (args.length !== 1 || args.some((argument) => !argument)) {
+        throw new Error("offset() 需要一个行偏移整数");
+      }
+      if (!/^[+-]?\d+$/.test(args[0])) {
+        throw new Error("offset() 的参数必须是整数，正数向下、负数向上");
+      }
+      const rowOffset = Number(args[0]);
+      const addresses: string[] = [];
+      const values: CellPrimitive[] = [];
+      for (const address of receiver.addresses) {
+        const cell = address.match(/^([A-Z]+)(\d+)$/i);
+        if (!cell) throw new Error(`offset() 无法识别来源地址：${address}`);
+        const targetRowNumber = Number(cell[2]) + rowOffset;
+        if (targetRowNumber < 1 || targetRowNumber > EXCEL_MAX_ROW) {
+          throw new Error(`offset(${rowOffset}) 会使 ${address} 超出 Excel 有效行号 1-${EXCEL_MAX_ROW}`);
+        }
+        const columnName = cell[1].toUpperCase();
+        addresses.push(`${columnName}${targetRowNumber}`);
+        values.push(valueAt(sheet, targetRowNumber - 1, columnToIndex(columnName)));
+      }
+      return { kind: "list", addresses, values };
+    }
+
     if (args.length > 1 || args.some((argument) => !argument)) {
-      throw new Error(`${chainedMethod[2]}() 只接受一个可选的舍弃数量`);
+      throw new Error(`${methodName}() 只接受一个可选的舍弃数量`);
     }
     const countSource = args[0] ?? "1";
     if (!/^\d+$/.test(countSource)) {
-      throw new Error(`${chainedMethod[2]}() 的数量必须是大于等于 0 的整数`);
+      throw new Error(`${methodName}() 的数量必须是大于等于 0 的整数`);
     }
     const count = Number(countSource);
-    const isDropFirst = chainedMethod[2].toLowerCase() === "dropfirst";
+    const isDropFirst = normalizedMethodName === "dropfirst";
     const start = isDropFirst ? Math.min(count, receiver.addresses.length) : 0;
     const end = isDropFirst ? receiver.addresses.length : Math.max(0, receiver.addresses.length - count);
     return {
@@ -708,7 +737,7 @@ export function resolveList(formula: string, sheet: ParsedSheet, resolveSymbol?:
     return resolved;
   }
 
-  throw new Error("列表公式需要使用 []、[A1, A3]、A1:A10、start/end、filter(...)、map(...)、List 字段或 List 链式方法");
+  throw new Error("列表公式需要使用 []、[A1, A3]、A1:A10、start/end、filter(...)、map(...)、List 字段或 List 链式方法（offset/dropFirst/dropLast）");
 }
 
 type ExpressionValue = number | ListValue | null;

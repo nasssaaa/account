@@ -103,8 +103,8 @@ const syntaxTopics = [
     id: "types",
     title: "类型规则",
     type: "List / Number",
-    description: "字段最外层结果必须符合所选类型。Number 可以是数值或 start/end 未匹配时的 null；null 需先用 is null 判断，不能直接参与四则运算。List 需先聚合再参与数值运算。",
-    examples: ["sum(income) - sum(cost)", "if(missingValue is null, 0, missingValue)", "if(mode > 0, income, [])"],
+    description: "字段最外层结果必须符合所选类型。Number 公式直接引用空白单元格时按 0 计算；start/end 未匹配时仍返回 null，需先用 is null 判断。List 需先聚合再参与数值运算。",
+    examples: ["I4 + 10", "sum(income) - sum(cost)", "if(missingValue is null, 0, missingValue)", "if(mode > 0, income, [])"],
   },
 ];
 

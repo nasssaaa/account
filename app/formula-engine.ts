@@ -833,7 +833,13 @@ class NumberExpressionParser {
 
     if (/^[A-Z]+\d+$/i.test(name)) {
       const cell = name.match(/^([A-Z]+)(\d+)$/i)!;
-      const value = valueAt(this.sheet, Number(cell[2]) - 1, columnToIndex(cell[1]));
+      const column = columnToIndex(cell[1]);
+      const row = Number(cell[2]) - 1;
+      if (column >= this.sheet.colCount || row < 0 || row >= this.sheet.rowCount) {
+        throw new Error(`工作表中不存在 ${name.toUpperCase()} 单元格`);
+      }
+      const value = valueAt(this.sheet, row, column);
+      if (isBlank(value)) return 0;
       if (typeof value !== "number") throw new Error(`${name.toUpperCase()} 不是数值单元格`);
       return value;
     }

@@ -62,6 +62,32 @@ test("number if supports cell type checks and safely falls back for non-numeric 
   assert.deepEqual(results.get("not-number")?.value, { kind: "number", value: 1 });
 });
 
+test("Number formulas treat direct blank cell references as zero", () => {
+  const blankSheet: ParsedSheet = {
+    id: "blank-number-cells",
+    name: "空白数值",
+    rowCount: 4,
+    colCount: 9,
+    cells: Array.from({ length: 4 }, () => Array.from({ length: 9 }, () => ({ value: null, display: "" }))),
+  };
+  blankSheet.cells[3][7] = { value: "", display: "" };
+  blankSheet.cells[3][6] = { value: "合计", display: "合计" };
+
+  const fields: FieldDefinition[] = [
+    { id: "blank-null", name: "blankNull", type: "number", formula: "I4" },
+    { id: "blank-text", name: "blankText", type: "number", formula: "H4 + 5" },
+    { id: "blank-condition", name: "blankCondition", type: "number", formula: "if(I4 == 0, 1, 0)" },
+    { id: "real-text", name: "realText", type: "number", formula: "G4" },
+    { id: "outside", name: "outside", type: "number", formula: "J4" },
+  ];
+  const results = evaluateFieldSet(fields, blankSheet);
+  assert.deepEqual(results.get("blank-null")?.value, { kind: "number", value: 0 });
+  assert.deepEqual(results.get("blank-text")?.value, { kind: "number", value: 5 });
+  assert.deepEqual(results.get("blank-condition")?.value, { kind: "number", value: 1 });
+  assert.match(results.get("real-text")?.error ?? "", /G4 不是数值单元格/);
+  assert.match(results.get("outside")?.error ?? "", /工作表中不存在 J4 单元格/);
+});
+
 test("number if supports logical conditions, grouping, aggregates, and nesting", () => {
   const fields: FieldDefinition[] = [
     { id: "income", name: "income", type: "list", formula: "start(C, value is number):end(C, value is number)" },

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { formulaValueSyncAction } from "../app/formula-editor-sync";
 import { diagnosticFromError, FORMULA_FUNCTIONS, formulaHelpForName, syntaxDiagnostics } from "../app/formula-language";
 
 test("syntax diagnostics reports an unclosed function at the opening bracket", () => {
@@ -8,6 +9,13 @@ test("syntax diagnostics reports an unclosed function at the opening bracket", (
   assert.equal(diagnostic.message, "缺少右括号 )");
   assert.equal(diagnostic.start, 3);
   assert.equal(diagnostic.end, 4);
+});
+
+test("formula editor ignores stale controlled values while rapid input is pending", () => {
+  assert.equal(formulaValueSyncAction("money", "mon", "money"), "ignore-stale-external");
+  assert.equal(formulaValueSyncAction("money", "money", "money"), "acknowledge-local");
+  assert.equal(formulaValueSyncAction("old", "new", null), "apply-external");
+  assert.equal(formulaValueSyncAction("same", "same", null), "none");
 });
 
 test("syntax diagnostics validates list literal square brackets", () => {

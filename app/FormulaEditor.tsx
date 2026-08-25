@@ -3,6 +3,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import type { editor as MonacoEditor, languages as MonacoLanguages } from "monaco-editor";
 import type { FieldType } from "./domain";
+import { formulaValueSyncAction } from "./formula-editor-sync";
 import {
   FORMULA_CONDITIONS, FORMULA_CONDITION_OPERATORS, FORMULA_FUNCTIONS, FORMULA_LIST_METHODS, formulaHelpForName,
   type FormulaEditorDiagnostic, type FormulaHelp,
@@ -108,6 +109,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
   const editorRef = useRef<MonacoEditor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<MonacoApi | null>(null);
   const changingInternallyRef = useRef(false);
+  const pendingLocalValueRef = useRef<string | null>(null);
   const focusWhenReadyRef = useRef(false);
   const pendingFindActionRef = useRef<"find" | "replace" | null>(null);
   const latestRef = useRef(props);
@@ -513,7 +515,10 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
       }
       editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => latestRef.current.onSave());
       disposables.push(editor.onDidChangeModelContent(() => {
-        if (!changingInternallyRef.current) latestRef.current.onChange(editor.getValue());
+        if (changingInternallyRef.current) return;
+        const value = editor.getValue();
+        pendingLocalValueRef.current = value;
+        latestRef.current.onChange(value);
       }));
       disposables.push(editor.onDidChangeCursorPosition(({ position }) => {
         const model = editor.getModel();
@@ -558,8 +563,15 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
 
   useEffect(() => {
     const editor = editorRef.current;
-    if (!editor || editor.getValue() === props.value) return;
+    if (!editor) return;
+    const action = formulaValueSyncAction(editor.getValue(), props.value, pendingLocalValueRef.current);
+    if (action === "ignore-stale-external" || action === "none") return;
+    if (action === "acknowledge-local") {
+      pendingLocalValueRef.current = null;
+      return;
+    }
     const position = editor.getPosition();
+    pendingLocalValueRef.current = null;
     changingInternallyRef.current = true;
     editor.setValue(props.value);
     if (position) editor.setPosition(position);

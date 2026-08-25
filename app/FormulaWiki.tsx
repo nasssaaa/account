@@ -105,8 +105,8 @@ const syntaxTopics = [
     id: "types",
     title: "类型规则",
     type: "List / Number",
-    description: "字段最外层结果必须符合所选类型。Number 公式直接引用空白单元格时按 0 计算；start/end 未匹配时仍返回 null，需先用 is null 判断。List 需先聚合再参与数值运算。",
-    examples: ["I4 + 10", "sum(income) - sum(cost)", "if(missingValue is null, 0, missingValue)", "if(mode > 0, income, [])"],
+    description: "字段最外层结果必须符合所选类型。Number 公式直接引用空白单元格时按 0 计算；仅含一个元素的 List 在元素是数字、数字文本或空白时会自动转为 Number，空白转为 0。空列表或多元素 List 仍需先聚合。start/end 未匹配时仍返回 null，需先用 is null 判断。",
+    examples: ["I4 + 10", "singleCellList + 10", "sum(income) - sum(cost)", "if(missingValue is null, 0, missingValue)", "if(mode > 0, income, [])"],
   },
 ];
 

@@ -88,6 +88,59 @@ test("Number formulas treat direct blank cell references as zero", () => {
   assert.match(results.get("outside")?.error ?? "", /工作表中不存在 J4 单元格/);
 });
 
+test("Number formulas coerce a single-element List to Number", () => {
+  const fields: FieldDefinition[] = [
+    { id: "single", name: "single", type: "list", formula: "C2:C2" },
+    { id: "direct", name: "direct", type: "number", formula: "single" },
+    { id: "literal", name: "literal", type: "number", formula: "[C3] + 200" },
+    { id: "condition", name: "condition", type: "number", formula: "if(single > 100000, single, 0)" },
+    { id: "type-check", name: "typeCheck", type: "number", formula: "if(single is number, 1, 0)" },
+  ];
+  const results = evaluateFieldSet(fields, salesSheet);
+  assert.deepEqual(results.get("direct")?.value, { kind: "number", value: 128400 });
+  assert.deepEqual(results.get("literal")?.value, { kind: "number", value: 97000 });
+  assert.deepEqual(results.get("condition")?.value, { kind: "number", value: 128400 });
+  assert.deepEqual(results.get("type-check")?.value, { kind: "number", value: 1 });
+});
+
+test("single-element List Number coercion accepts numeric text and blanks", () => {
+  const conversionSheet: ParsedSheet = {
+    id: "list-number-coercion",
+    name: "列表数值转换",
+    rowCount: 3,
+    colCount: 1,
+    cells: [
+      [{ value: " 12.5 ", display: "12.5" }],
+      [{ value: "", display: "" }],
+      [{ value: null, display: "" }],
+    ],
+  };
+  const fields: FieldDefinition[] = [
+    { id: "numeric-text", name: "numericText", type: "number", formula: "[A1]" },
+    { id: "empty-text", name: "emptyText", type: "number", formula: "[A2]" },
+    { id: "blank", name: "blank", type: "number", formula: "[A3]" },
+  ];
+  const results = evaluateFieldSet(fields, conversionSheet);
+  assert.deepEqual(results.get("numeric-text")?.value, { kind: "number", value: 12.5 });
+  assert.deepEqual(results.get("empty-text")?.value, { kind: "number", value: 0 });
+  assert.deepEqual(results.get("blank")?.value, { kind: "number", value: 0 });
+});
+
+test("Number formulas reject empty, multi-element, and non-convertible Lists", () => {
+  const fields: FieldDefinition[] = [
+    { id: "empty", name: "empty", type: "list", formula: "[]" },
+    { id: "many", name: "many", type: "list", formula: "C2:C3" },
+    { id: "text", name: "text", type: "list", formula: "A2:A2" },
+    { id: "empty-number", name: "emptyNumber", type: "number", formula: "empty" },
+    { id: "many-number", name: "manyNumber", type: "number", formula: "many + 1" },
+    { id: "text-number", name: "textNumber", type: "number", formula: "text" },
+  ];
+  const results = evaluateFieldSet(fields, salesSheet);
+  assert.match(results.get("empty-number")?.error ?? "", /当前包含 0 个元素/);
+  assert.match(results.get("many-number")?.error ?? "", /当前包含 2 个元素/);
+  assert.match(results.get("text-number")?.error ?? "", /唯一元素 A2 不能转换为 Number/);
+});
+
 test("number if supports logical conditions, grouping, aggregates, and nesting", () => {
   const fields: FieldDefinition[] = [
     { id: "income", name: "income", type: "list", formula: "start(C, value is number):end(C, value is number)" },

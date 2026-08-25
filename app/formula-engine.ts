@@ -742,6 +742,28 @@ export function resolveList(formula: string, sheet: ParsedSheet, resolveSymbol?:
 
 type ExpressionValue = number | ListValue | null;
 
+interface NumberCoercionResult {
+  converted: boolean;
+  value?: number;
+}
+
+function coerceCellValueToNumber(value: CellPrimitive): NumberCoercionResult {
+  if (typeof value === "number" && Number.isFinite(value)) return { converted: true, value };
+  if (value === null) return { converted: true, value: 0 };
+  if (typeof value === "string") {
+    const normalized = value.trim();
+    if (!normalized) return { converted: true, value: 0 };
+    const converted = Number(normalized);
+    if (Number.isFinite(converted)) return { converted: true, value: converted };
+  }
+  return { converted: false };
+}
+
+function coerceSingleElementListToNumber(list: ListValue): NumberCoercionResult {
+  if (list.values.length !== 1) return { converted: false };
+  return coerceCellValueToNumber(list.values[0]);
+}
+
 class NumberExpressionParser {
   private position = 0;
 
@@ -965,6 +987,7 @@ class NumberExpressionParser {
       const expectedType = typeCheck[3].toLowerCase();
       const matches = expectedType === "number"
         ? typeof value === "number" && Number.isFinite(value)
+          || typeof value === "object" && value !== null && "kind" in value && value.kind === "list" && coerceSingleElementListToNumber(value).converted
         : expectedType === "null"
           ? value === null || value === ""
           : typeof value === "string" && value.length > 0;
@@ -1091,8 +1114,17 @@ class NumberExpressionParser {
 
   private requireNumber(value: ExpressionValue): number {
     if (value === null) throw new Error("null 不能参与数值运算");
-    if (typeof value !== "number" || !Number.isFinite(value)) throw new Error("List 不能直接参与四则运算，请先使用 sum/average 等函数");
-    return value;
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+    if (typeof value !== "number") {
+      const converted = coerceSingleElementListToNumber(value);
+      if (converted.converted) return converted.value!;
+      if (value.values.length !== 1) {
+        throw new Error(`List 不能直接参与四则运算：当前包含 ${value.values.length} 个元素，请先使用 sum/average 等函数`);
+      }
+      const address = value.addresses[0] ?? "唯一元素";
+      throw new Error(`List 的唯一元素 ${address} 不能转换为 Number`);
+    }
+    throw new Error("数值不是有效的有限 Number");
   }
 
   private skipWhitespace() {

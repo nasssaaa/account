@@ -96,4 +96,5 @@ test("if help documents type-matched conditional results", () => {
   assert.equal(help?.returns, "Number / List");
   assert.match(help?.detail ?? "", /List 公式最终命中的分支必须是/);
   assert.match(help?.detail ?? "", /未命中的分支不会计算/);
+  assert.match(help?.detail ?? "", /仅含一个可转为 Number 元素的 List/);
 });

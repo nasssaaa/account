@@ -403,6 +403,10 @@ function makeRange(
 
 interface CellReference { row: number; column: number; }
 
+function isRangeStartAfterEnd(start: CellReference, end: CellReference): boolean {
+  return start.row > end.row || (start.row === end.row && start.column > end.column);
+}
+
 function splitTopLevelArguments(source: string): string[] {
   const argumentsList: string[] = [];
   let start = 0;
@@ -583,6 +587,7 @@ export function resolveList(formula: string, sheet: ParsedSheet, resolveSymbol?:
     const start = resolveRangeEndpoint(endpointRange[0], sheet);
     const end = resolveRangeEndpoint(endpointRange[1], sheet);
     if (start === null || end === null) return { kind: "list", addresses: [], values: [] };
+    if (isRangeStartAfterEnd(start, end)) return { kind: "list", addresses: [], values: [] };
     return makeRange(sheet, start.row, start.column, end.row, end.column);
   }
 

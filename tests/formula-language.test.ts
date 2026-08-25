@@ -52,7 +52,7 @@ test("start and end help recommend row-aware lambdas", () => {
   assert.equal(formulaHelpForName("start")?.returns, "Cell / Number / List / null");
   assert.equal(formulaHelpForName("end")?.returns, "Cell / Number / List / null");
   assert.match(formulaHelpForName("start")?.detail ?? "", /找不到时返回 null/);
-  assert.match(formulaHelpForName("end")?.detail ?? "", /任一端为 null 时返回空列表/);
+  assert.match(formulaHelpForName("end")?.detail ?? "", /左端点位于右端点之后时返回空列表/);
 });
 
 test("map help describes row transformation results", () => {

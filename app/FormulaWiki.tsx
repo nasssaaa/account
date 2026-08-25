@@ -64,7 +64,7 @@ const syntaxTopics = [
     id: "cells",
     title: "单元格与范围",
     type: "基础语法",
-    description: "单元格使用 Excel 地址；冒号连接两个位置形成连续范围。start/end 找不到位置时返回 null，范围任一端为 null 时结果是空列表；固定地址即使内容为空也仍是有效端点。",
+    description: "单元格使用 Excel 地址；冒号连接两个位置形成有方向的连续范围。左端点位于右端点之后，或 start/end 找不到位置返回 null 时，结果都是空列表；固定地址即使内容为空也仍是有效端点。",
     examples: ["A1", "A1:A10", "F2:end(F, row => row.F is number)"],
   },
   {

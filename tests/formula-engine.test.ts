@@ -258,6 +258,16 @@ test("ranges with a null start or end return an empty List", () => {
   );
 });
 
+test("ranges return an empty List when the left endpoint is after the right endpoint", () => {
+  assert.deepEqual(resolveList("C8:C2", salesSheet), { kind: "list", addresses: [], values: [] });
+  assert.deepEqual(
+    resolveList("end(C, value is number):start(C, value is number)", salesSheet),
+    { kind: "list", addresses: [], values: [] },
+  );
+  assert.deepEqual(resolveList("C2:A2", salesSheet), { kind: "list", addresses: [], values: [] });
+  assert.deepEqual(resolveList("C2:C2", salesSheet).addresses, ["C2"]);
+});
+
 test("a fixed range endpoint remains valid when its cell is blank", () => {
   const blankEndpointSheet: ParsedSheet = {
     id: "blank-endpoint",

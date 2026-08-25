@@ -479,7 +479,7 @@ function splitTopLevelRange(source: string): [string, string] | null {
   return null;
 }
 
-function resolveRangeEndpoint(source: string, sheet: ParsedSheet): CellReference {
+function resolveRangeEndpoint(source: string, sheet: ParsedSheet): CellReference | null {
   const fixed = source.match(/^([A-Z]+)(\d+)$/i);
   if (fixed) {
     const column = columnToIndex(fixed[1]);
@@ -519,8 +519,7 @@ function resolveRangeEndpoint(source: string, sheet: ParsedSheet): CellReference
       if (matchesCondition({ value: valueAt(sheet, row, column), row, sheet }) && ++matchedCount === ordinal) return { row, column };
     }
   }
-  const orderLabel = direction === "start" ? `第 ${ordinal} 个` : `倒数第 ${ordinal} 个`;
-  throw new Error(`${dynamic[1]}(${columnName}, ...) 没有找到符合条件的${orderLabel}单元格`);
+  return null;
 }
 
 type SymbolResolver = (name: string) => EvaluatedValue;
@@ -583,11 +582,13 @@ export function resolveList(formula: string, sheet: ParsedSheet, resolveSymbol?:
   if (endpointRange) {
     const start = resolveRangeEndpoint(endpointRange[0], sheet);
     const end = resolveRangeEndpoint(endpointRange[1], sheet);
+    if (start === null || end === null) return { kind: "list", addresses: [], values: [] };
     return makeRange(sheet, start.row, start.column, end.row, end.column);
   }
 
   if (/^(start|end)\(([\s\S]*)\)$/i.test(source)) {
     const endpoint = resolveRangeEndpoint(source, sheet);
+    if (endpoint === null) return { kind: "list", addresses: [], values: [] };
     const address = `${indexToColumn(endpoint.column)}${endpoint.row + 1}`;
     return { kind: "list", addresses: [address], values: [valueAt(sheet, endpoint.row, endpoint.column)] };
   }
@@ -682,7 +683,7 @@ export function resolveList(formula: string, sheet: ParsedSheet, resolveSymbol?:
   throw new Error("列表公式需要使用 []、[A1, A3]、A1:A10、start/end、filter(...)、map(...) 或 List 字段");
 }
 
-type ExpressionValue = number | ListValue;
+type ExpressionValue = number | ListValue | null;
 
 class NumberExpressionParser {
   private position = 0;
@@ -693,10 +694,11 @@ class NumberExpressionParser {
     private readonly sheet: ParsedSheet,
   ) {}
 
-  parse(): number {
+  parse(): number | null {
     const result = this.parseAdditive();
     this.skipWhitespace();
     if (this.position !== this.source.length) throw new Error(`无法识别：${this.source.slice(this.position)}`);
+    if (result === null) return null;
     return this.requireNumber(result);
   }
 
@@ -816,7 +818,7 @@ class NumberExpressionParser {
     const normalized = name.toLowerCase();
     if (args.length !== 1) throw new Error(`${name}() 目前只接受一个参数`);
     const list = args[0];
-    if (typeof list === "number") throw new Error(`${name}() 需要 List 参数`);
+    if (typeof list === "number" || list === null) throw new Error(`${name}() 需要 List 参数`);
     const numericValues = list.values.filter((value): value is number => typeof value === "number" && Number.isFinite(value));
 
     switch (normalized) {
@@ -843,7 +845,9 @@ class NumberExpressionParser {
     const condition = this.evaluateNumberCondition(args[0]);
     const selectedBranch = condition ? args[1] : args[2];
     try {
-      return new NumberExpressionParser(selectedBranch, this.resolveSymbol, this.sheet).parse();
+      const value = new NumberExpressionParser(selectedBranch, this.resolveSymbol, this.sheet).parse();
+      if (value === null) throw new Error("返回了 null");
+      return value;
     } catch (error) {
       const branchName = condition ? "符合条件" : "不符合条件";
       const message = error instanceof Error ? error.message : String(error);
@@ -863,8 +867,9 @@ class NumberExpressionParser {
     return this.call(name, [list]);
   }
 
-  private callNumberEndpoint(name: string, args: string[]): number {
+  private callNumberEndpoint(name: string, args: string[]): number | null {
     const endpoint = resolveRangeEndpoint(`${name}(${args.join(", ")})`, this.sheet);
+    if (endpoint === null) return null;
     const address = `${indexToColumn(endpoint.column)}${endpoint.row + 1}`;
     const value = valueAt(this.sheet, endpoint.row, endpoint.column);
     if (typeof value !== "number" || !Number.isFinite(value)) {
@@ -906,6 +911,7 @@ class NumberExpressionParser {
     if (!comparison) throw new Error("if() 条件需要使用 >、>=、<、<=、== 或 != 比较 Number");
     const left = new NumberExpressionParser(comparison.left, this.resolveSymbol, this.sheet).parse();
     const right = new NumberExpressionParser(comparison.right, this.resolveSymbol, this.sheet).parse();
+    if (left === null || right === null) throw new Error("if() 条件不能使用 null 参与数值比较，请先用 is null 判断");
     switch (comparison.operator) {
       case ">": return left > right;
       case ">=": return left >= right;
@@ -1021,6 +1027,7 @@ class NumberExpressionParser {
   }
 
   private requireNumber(value: ExpressionValue): number {
+    if (value === null) throw new Error("null 不能参与数值运算");
     if (typeof value !== "number" || !Number.isFinite(value)) throw new Error("List 不能直接参与四则运算，请先使用 sum/average 等函数");
     return value;
   }

@@ -64,7 +64,7 @@ const syntaxTopics = [
     id: "cells",
     title: "单元格与范围",
     type: "基础语法",
-    description: "单元格使用 Excel 地址；冒号连接两个端点形成连续范围。",
+    description: "单元格使用 Excel 地址；冒号连接两个位置形成连续范围。start/end 找不到位置时返回 null，范围任一端为 null 时结果是空列表；固定地址即使内容为空也仍是有效端点。",
     examples: ["A1", "A1:A10", "F2:end(F, row => row.F is number)"],
   },
   {
@@ -99,8 +99,8 @@ const syntaxTopics = [
     id: "types",
     title: "类型规则",
     type: "List / Number",
-    description: "字段最外层结果必须符合所选类型。List 不能直接做四则运算，需先用聚合函数转换为 Number。",
-    examples: ["sum(income) - sum(cost)", "if(mode > 0, income, [])"],
+    description: "字段最外层结果必须符合所选类型。Number 可以是数值或 start/end 未匹配时的 null；null 需先用 is null 判断，不能直接参与四则运算。List 需先聚合再参与数值运算。",
+    examples: ["sum(income) - sum(cost)", "if(missingValue is null, 0, missingValue)", "if(mode > 0, income, [])"],
   },
 ];
 

@@ -231,6 +231,49 @@ test("start and end require a numeric matched cell in Number formulas", () => {
   assert.match(results.get("text")?.error ?? "", /start\(\) 找到的 A1 不是数值单元格/);
 });
 
+test("unmatched start and end return null in Number formulas", () => {
+  const fields: FieldDefinition[] = [
+    { id: "missing-start", name: "missingStart", type: "number", formula: "start(C, value > 999999)" },
+    { id: "missing-end", name: "missingEnd", type: "number", formula: "end(C, value is number, 8)" },
+    { id: "null-check", name: "nullCheck", type: "number", formula: "if(missingStart is null, 1, 0)" },
+  ];
+  const results = evaluateFieldSet(fields, salesSheet);
+  assert.deepEqual(results.get("missing-start")?.value, { kind: "number", value: null });
+  assert.deepEqual(results.get("missing-end")?.value, { kind: "number", value: null });
+  assert.deepEqual(results.get("null-check")?.value, { kind: "number", value: 1 });
+});
+
+test("ranges with a null start or end return an empty List", () => {
+  assert.deepEqual(
+    resolveList("start(C, value > 999999):end(C, value is number)", salesSheet),
+    { kind: "list", addresses: [], values: [] },
+  );
+  assert.deepEqual(
+    resolveList("C2:end(C, value is number, 8)", salesSheet),
+    { kind: "list", addresses: [], values: [] },
+  );
+  assert.deepEqual(
+    resolveList("start(C, value is number, 8)", salesSheet),
+    { kind: "list", addresses: [], values: [] },
+  );
+});
+
+test("a fixed range endpoint remains valid when its cell is blank", () => {
+  const blankEndpointSheet: ParsedSheet = {
+    id: "blank-endpoint",
+    name: "空端点",
+    rowCount: 2,
+    colCount: 2,
+    cells: [
+      [{ value: null, display: "" }, { value: null, display: "" }],
+      [{ value: null, display: "" }, { value: 10, display: "10" }],
+    ],
+  };
+  const list = resolveList("A1:end(B, value is number)", blankEndpointSheet);
+  assert.deepEqual(list.addresses, ["A1", "B1", "A2", "B2"]);
+  assert.equal(list.values[0], null);
+});
+
 test("accepts the original legacy non-null condition wording", () => {
   const list = resolveList("start(A, if(object is not null)):end(A, if(object is not null))", salesSheet);
   assert.equal(list.addresses[0], "A1");
@@ -405,13 +448,13 @@ test("start and end keep the first match as the default ordinal", () => {
   assert.deepEqual(explicit, implicit);
 });
 
-test("start and end reject invalid or unavailable ordinals", () => {
+test("start and end reject invalid ordinals and return an empty range for unavailable ordinals", () => {
   assert.throws(
     () => resolveList("start(C, value is number, 0):end(C, value is number)", salesSheet),
     /第三个参数必须是大于 0 的整数/,
   );
-  assert.throws(
-    () => resolveList("start(C, value is number, 8):end(C, value is number)", salesSheet),
-    /第 8 个/,
+  assert.deepEqual(
+    resolveList("start(C, value is number, 8):end(C, value is number)", salesSheet),
+    { kind: "list", addresses: [], values: [] },
   );
 });

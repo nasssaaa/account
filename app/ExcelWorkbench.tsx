@@ -52,7 +52,8 @@ const defaultViewPreferences: ViewPreferences = { clickEffects: true, compactGri
 
 function makeId(prefix: string): string { return `${prefix}-${crypto.randomUUID()}`; }
 function currentTimestamp(): number { return Date.now(); }
-function formatNumber(value: number): string {
+function formatNumber(value: number | null): string {
+  if (value === null) return "null";
   return new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 6 }).format(value);
 }
 

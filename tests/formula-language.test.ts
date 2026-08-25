@@ -49,8 +49,10 @@ test("start and end help recommend row-aware lambdas", () => {
   assert.equal(formulaHelpForName("start")?.signature, "start(column, row => condition, index = 1)");
   assert.equal(formulaHelpForName("end")?.signature, "end(column, row => condition, index = 1)");
   assert.match(formulaHelpForName("start")?.detail ?? "", /row\.A/);
-  assert.equal(formulaHelpForName("start")?.returns, "Cell / Number / List");
-  assert.match(formulaHelpForName("end")?.detail ?? "", /List 公式时返回仅含该单元格的 List/);
+  assert.equal(formulaHelpForName("start")?.returns, "Cell / Number / List / null");
+  assert.equal(formulaHelpForName("end")?.returns, "Cell / Number / List / null");
+  assert.match(formulaHelpForName("start")?.detail ?? "", /找不到时返回 null/);
+  assert.match(formulaHelpForName("end")?.detail ?? "", /任一端为 null 时返回空列表/);
 });
 
 test("map help describes row transformation results", () => {

@@ -48,7 +48,7 @@ export interface ListValue {
 
 export interface NumberValue {
   kind: "number";
-  value: number;
+  value: number | null;
 }
 
 export type EvaluatedValue = ListValue | NumberValue;

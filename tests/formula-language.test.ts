@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { formulaValueSyncAction } from "../app/formula-editor-sync";
-import { diagnosticFromError, FORMULA_FUNCTIONS, formulaHelpForName, syntaxDiagnostics } from "../app/formula-language";
+import { diagnosticFromError, FORMULA_FUNCTIONS, FORMULA_LIST_METHODS, formulaHelpForName, syntaxDiagnostics } from "../app/formula-language";
 
 test("syntax diagnostics reports an unclosed function at the opening bracket", () => {
   const formula = "sum(income";
@@ -43,22 +43,27 @@ test("formula help is case insensitive", () => {
 
 test("formula snippets do not create linked multi-cursor placeholders", () => {
   for (const item of FORMULA_FUNCTIONS) {
-    const placeholderIds = [...item.snippet.matchAll(/\$\{(\d+):/g)].map((match) => match[1]);
-    assert.equal(new Set(placeholderIds).size, placeholderIds.length, `${item.name} 含有重复占位符`);
+    for (const snippet of [item.snippet, item.methodSnippet].filter((value): value is string => Boolean(value))) {
+      const placeholderIds = [...snippet.matchAll(/\$\{(\d+):/g)].map((match) => match[1]);
+      assert.equal(new Set(placeholderIds).size, placeholderIds.length, `${item.name} 含有重复占位符`);
+    }
   }
 });
 
 test("filter help recommends a row-aware lambda", () => {
   const help = formulaHelpForName("filter");
   assert.equal(help?.signature, "filter(column, row => condition)");
+  assert.equal(help?.methodSignature, "list.filter(row => condition)");
+  assert.equal(help?.invocation, "function-and-list-method");
   assert.match(help?.detail ?? "", /row\.A/);
+  assert.match(help?.detail ?? "", /value 是当前列表元素/);
 });
 
 test("start and end help recommend row-aware lambdas", () => {
   assert.equal(formulaHelpForName("start")?.signature, "start(column, row => condition, index = 1)");
   assert.equal(formulaHelpForName("end")?.signature, "end(column, row => condition, index = 1)");
   assert.match(formulaHelpForName("start")?.detail ?? "", /row\.A/);
-  assert.match(formulaHelpForName("start")?.detail ?? "", /后接 offset\/dropFirst\/dropLast 时会先作为单元素 List/);
+  assert.match(formulaHelpForName("start")?.detail ?? "", /后接 filter\/map\/offset\/signedBy\/dropFirst\/dropLast 时会先作为单元素 List/);
   assert.equal(formulaHelpForName("start")?.returns, "Cell / Number / List / null");
   assert.equal(formulaHelpForName("end")?.returns, "Cell / Number / List / null");
   assert.match(formulaHelpForName("start")?.detail ?? "", /找不到时返回 null/);
@@ -68,7 +73,16 @@ test("start and end help recommend row-aware lambdas", () => {
 test("map help describes row transformation results", () => {
   const help = formulaHelpForName("map");
   assert.equal(help?.signature, "map(column/list, row => expression)");
+  assert.equal(help?.methodSignature, "list.map(row => expression)");
+  assert.equal(help?.invocation, "function-and-list-method");
   assert.match(help?.detail ?? "", /row\.C - row\.D/);
+  assert.match(help?.detail ?? "", /income\.map/);
+});
+
+test("formula editor offers filter and map as List chain methods", () => {
+  const methodNames = FORMULA_LIST_METHODS.map((item) => item.name);
+  assert.ok(methodNames.includes("filter"));
+  assert.ok(methodNames.includes("map"));
 });
 
 test("List trimming methods document chain syntax and optional counts", () => {

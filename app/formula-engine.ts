@@ -543,13 +543,61 @@ const EXCEL_MAX_ROW = 1_048_576;
 export function resolveList(formula: string, sheet: ParsedSheet, resolveSymbol?: SymbolResolver): ListValue {
   const source = formula.trim().replace(/;$/, "").trim();
 
-  const chainedMethod = source.match(/^([\s\S]+)\.\s*(dropFirst|dropLast|offset|signedBy)\s*\(([\s\S]*)\)$/i);
+  const chainedMethod = source.match(/^([\s\S]+)\.\s*(dropFirst|dropLast|offset|signedBy|filter|map)\s*\(([\s\S]*)\)$/i);
   if (chainedMethod) {
     const receiver = resolveList(chainedMethod[1], sheet, resolveSymbol);
     const methodName = chainedMethod[2];
     const normalizedMethodName = methodName.toLowerCase();
     const argumentSource = chainedMethod[3].trim();
     const args = argumentSource ? splitTopLevelArguments(argumentSource) : [];
+
+    if (normalizedMethodName === "filter") {
+      if (args.length !== 1 || args.some((argument) => !argument)) {
+        throw new Error("List.filter() 需要一个 Lambda 条件");
+      }
+      const lambda = parseRowLambda(args[0]);
+      const rowParameter = lambda?.rowParameter;
+      const condition = lambda?.expression ?? args[0];
+      if (rowParameter && !condition.trim()) throw new Error("List.filter() 的 Lambda 条件不能为空");
+      const matchesCondition = compileCondition(condition, rowParameter ? { rowParameter } : {});
+      const addresses: string[] = [];
+      const values: CellPrimitive[] = [];
+      for (let index = 0; index < receiver.addresses.length; index += 1) {
+        const address = receiver.addresses[index];
+        const addressMatch = address.match(/^[A-Z]+(\d+)$/i);
+        if (!addressMatch) throw new Error(`List.filter() 无法识别来源地址：${address}`);
+        const row = Number(addressMatch[1]) - 1;
+        if (matchesCondition({ value: receiver.values[index], row, sheet })) {
+          addresses.push(address);
+          values.push(receiver.values[index]);
+        }
+      }
+      return { kind: "list", addresses, values };
+    }
+
+    if (normalizedMethodName === "map") {
+      if (args.length !== 1 || args.some((argument) => !argument)) {
+        throw new Error("List.map() 需要一个行 Lambda 表达式");
+      }
+      const lambda = parseRowLambda(args[0]);
+      if (!lambda) throw new Error("List.map() 的参数必须是行 Lambda，例如 row => value * 2");
+      if (!lambda.expression) throw new Error("List.map() 的 Lambda 表达式不能为空");
+      const transform = compileMapExpression(lambda.expression, { rowParameter: lambda.rowParameter });
+      const values: CellPrimitive[] = [];
+      for (let index = 0; index < receiver.addresses.length; index += 1) {
+        const address = receiver.addresses[index];
+        const addressMatch = address.match(/^[A-Z]+(\d+)$/i);
+        if (!addressMatch) throw new Error(`List.map() 无法识别来源地址：${address}`);
+        const row = Number(addressMatch[1]) - 1;
+        try {
+          values.push(transform({ value: receiver.values[index], row, sheet }));
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          throw new Error(`List.map() 在 ${address} 计算失败：${message}`);
+        }
+      }
+      return { kind: "list", addresses: [...receiver.addresses], values };
+    }
 
     if (normalizedMethodName === "offset") {
       if (args.length !== 1 || args.some((argument) => !argument)) {
@@ -778,7 +826,7 @@ export function resolveList(formula: string, sheet: ParsedSheet, resolveSymbol?:
     return resolved;
   }
 
-  throw new Error("列表公式需要使用 []、[A1, A3]、A1:A10、start/end、filter(...)、map(...)、List 字段或 List 链式方法（offset/signedBy/dropFirst/dropLast）");
+  throw new Error("列表公式需要使用 []、[A1, A3]、A1:A10、start/end、filter(...)、map(...)、List 字段或 List 链式方法（filter/map/offset/signedBy/dropFirst/dropLast）");
 }
 
 type ExpressionValue = number | ListValue | null;
@@ -958,7 +1006,7 @@ class NumberExpressionParser {
       const methodStart = cursor;
       cursor += 1;
       while (/\s/.test(this.source[cursor] ?? "")) cursor += 1;
-      const method = this.source.slice(cursor).match(/^(offset|signedBy|dropFirst|dropLast)\b/i);
+      const method = this.source.slice(cursor).match(/^(filter|map|offset|signedBy|dropFirst|dropLast)\b/i);
       if (!method) {
         if (!foundMethod) return null;
         cursor = methodStart;

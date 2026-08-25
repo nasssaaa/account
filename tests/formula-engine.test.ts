@@ -647,6 +647,47 @@ test("map accepts a filtered list so headers can be excluded before arithmetic",
   assert.deepEqual(list.values, [34200, 24300, 42700, 24100, 42500, 32500, 42800]);
 });
 
+test("filter and map can be chained on ranges and List fields", () => {
+  const filtered = resolveList('C2:C8.filter(row => value > 100000 and row.A != "华南区")', salesSheet);
+  assert.deepEqual(filtered.addresses, ["C2", "C4", "C6", "C8"]);
+  assert.deepEqual(filtered.values, [128400, 153600, 172300, 201500]);
+
+  const mapped = resolveList("C2:C4.map(row => value - row.D)", salesSheet);
+  assert.deepEqual(mapped.addresses, ["C2", "C3", "C4"]);
+  assert.deepEqual(mapped.values, [34200, 24300, 42700]);
+
+  const fields: FieldDefinition[] = [
+    { id: "income", name: "income", type: "list", formula: "C2:C8" },
+    { id: "adjusted", name: "adjusted", type: "list", formula: "income.filter(row => value > 150000).map(row => value - row.D)" },
+    { id: "total", name: "total", type: "number", formula: "sum(income.filter(row => value > 150000).map(row => value - row.D))" },
+  ];
+  const results = evaluateFieldSet(fields, salesSheet);
+  assert.deepEqual(results.get("adjusted")?.value, {
+    kind: "list",
+    addresses: ["C4", "C6", "C8"],
+    values: [42700, 42500, 42800],
+  });
+  assert.deepEqual(results.get("total")?.value, { kind: "number", value: 128000 });
+});
+
+test("chained filter keeps legacy conditions and chained map validates lambdas", () => {
+  const legacy = resolveList("C1:C8.filter(value is number)", salesSheet);
+  assert.deepEqual(legacy.addresses, ["C2", "C3", "C4", "C5", "C6", "C7", "C8"]);
+
+  assert.throws(
+    () => resolveList("C2:C4.filter()", salesSheet),
+    /List\.filter\(\) 需要一个 Lambda 条件/,
+  );
+  assert.throws(
+    () => resolveList("C2:C4.map(value * 2)", salesSheet),
+    /参数必须是行 Lambda/,
+  );
+  assert.throws(
+    () => resolveList("C2:C4.map(row => value \/ 0)", salesSheet),
+    /在 C2 计算失败.*不能除以 0/,
+  );
+});
+
 test("map validates its lambda and reports the source address for calculation errors", () => {
   assert.throws(
     () => resolveList("map(C, row.C)", salesSheet),

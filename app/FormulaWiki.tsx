@@ -18,8 +18,8 @@ interface FormulaParameterDoc {
 const functionExamples: Record<string, string> = {
   start: "start(C, row => row.C is number, 1)",
   end: "end(C, row => row.C is number, 2)",
-  filter: 'filter(C, row => row.A == "华东区" and row.C > 0)',
-  map: "map(filter(C, row => row.C is number), row => row.C - row.D)",
+  filter: 'income.filter(row => value > 0 and row.A == "华东区")',
+  map: "income.filter(row => value is number).map(row => value - row.D)",
   offset: "income.offset(1).dropLast()",
   signedBy: 'start(J, row => row.J == "期末").offset(1).signedBy(I)',
   dropFirst: "income.dropFirst(2).dropLast()",
@@ -44,12 +44,12 @@ const functionParameters: Record<string, FormulaParameterDoc[]> = {
     { name: "index", type: "正整数", description: "从下往上倒数第几个匹配项，默认 1" },
   ],
   filter: [
-    { name: "column", type: "Column", description: "返回结果所属的目标列" },
-    { name: "condition", type: "Lambda", description: "对目标列每一行执行的筛选条件" },
+    { name: "column", type: "Column（函数写法）", description: "返回结果所属的目标列；链式写法使用当前 List，可省略此参数" },
+    { name: "condition", type: "Lambda", description: "逐个判断元素；链式写法中 value 是当前 List 元素，row 可访问同行其他列" },
   ],
   map: [
-    { name: "column/list", type: "Column / List", description: "要逐行转换的列或已有列表" },
-    { name: "expression", type: "Lambda", description: "每行的新值表达式，可读取同行其他列" },
+    { name: "column/list", type: "Column / List（函数写法）", description: "要逐行转换的列或已有列表；链式写法使用当前 List，可省略此参数" },
+    { name: "expression", type: "Lambda", description: "每个元素的新值表达式；链式写法中 value 是当前值，row 可读取同行其他列" },
   ],
   offset: [{ name: "rows", type: "整数", description: "整体移动的行数；正数向下，负数向上，0 不移动" }],
   signedBy: [
@@ -83,8 +83,8 @@ const syntaxTopics = [
     id: "lists",
     title: "列表字面量",
     type: "List",
-    description: "方括号创建列表，可组合单元格、范围、List 字段和其他 List 公式；[] 是空列表。List 后可链式调用 offset() 移动引用、signedBy() 按同行方向取正负号，或用 dropFirst()、dropLast() 裁剪两端。",
-    examples: ["[]", "[A1:A10, C1, income]", "income.offset(-1).signedBy(I).dropFirst().dropLast(2)"],
+    description: "方括号创建列表，可组合单元格、范围、List 字段和其他 List 公式；[] 是空列表。List 后可链式调用 filter() 筛选、map() 转换、offset() 移动引用、signedBy() 按同行方向取正负号，或用 dropFirst()、dropLast() 裁剪两端。",
+    examples: ["[]", "[A1:A10, C1, income]", "income.filter(row => value > 0).map(row => value - row.D).signedBy(I)"],
   },
   {
     id: "fields",

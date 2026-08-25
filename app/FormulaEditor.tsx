@@ -45,7 +45,7 @@ function fieldHelp(field: FormulaFieldSuggestion): FormulaHelp {
   };
 }
 
-interface ActiveFormulaCall { name: string; args: string[]; }
+interface ActiveFormulaCall { name: string; args: string[]; isMethod: boolean; }
 
 function formulaTargetColumn(source: string, fallback: string): string {
   const trimmed = source.trim();
@@ -82,7 +82,7 @@ function splitActiveArguments(source: string): string[] {
 }
 
 function activeFormulaCall(prefix: string): ActiveFormulaCall | null {
-  const stack: Array<{ index: number; name?: string }> = [];
+  const stack: Array<{ index: number; name?: string; isMethod: boolean }> = [];
   let quote: "'" | '"' | null = null;
   for (let index = 0; index < prefix.length; index += 1) {
     const character = prefix[index];
@@ -95,13 +95,16 @@ function activeFormulaCall(prefix: string): ActiveFormulaCall | null {
       continue;
     }
     if (character === "(") {
-      const name = prefix.slice(0, index).match(/([\p{L}_][\p{L}\p{N}_]*)\s*$/u)?.[1]?.toLowerCase();
-      stack.push({ index, name });
+      const beforeParenthesis = prefix.slice(0, index);
+      const nameMatch = beforeParenthesis.match(/([\p{L}_][\p{L}\p{N}_]*)\s*$/u);
+      const name = nameMatch?.[1]?.toLowerCase();
+      const beforeName = nameMatch?.index === undefined ? "" : beforeParenthesis.slice(0, nameMatch.index);
+      stack.push({ index, name, isMethod: /\.\s*$/.test(beforeName) });
     } else if (character === ")") stack.pop();
   }
   const knownNames = new Set(FORMULA_FUNCTIONS.map((item) => item.name.toLowerCase()));
   const active = [...stack].reverse().find((item) => item.name && knownNames.has(item.name));
-  return active?.name ? { name: active.name, args: splitActiveArguments(prefix.slice(active.index + 1)) } : null;
+  return active?.name ? { name: active.name, args: splitActiveArguments(prefix.slice(active.index + 1)), isMethod: active.isMethod } : null;
 }
 
 const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(function FormulaEditor(props, forwardedRef) {
@@ -228,10 +231,16 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
           const activeCall = activeFormulaCall(prefix);
           const activeArgument = activeCall ? activeCall.args.length - 1 : -1;
           const ordinalContext = Boolean(activeCall && ["start", "end"].includes(activeCall.name) && activeArgument === 2);
-          const conditionContext = Boolean(activeCall && ["start", "end", "filter"].includes(activeCall.name) && activeArgument === 1);
-          const mapExpressionContext = Boolean(activeCall?.name === "map" && activeArgument === 1);
+          const conditionContext = Boolean(activeCall && (
+            (["start", "end"].includes(activeCall.name) && activeArgument === 1)
+            || (activeCall.name === "filter" && activeArgument === (activeCall.isMethod ? 0 : 1))
+          ));
+          const mapExpressionContext = Boolean(activeCall?.name === "map" && activeArgument === (activeCall.isMethod ? 0 : 1));
           const ifContext = Boolean(activeCall?.name === "if");
-          const columnContext = Boolean(activeCall && ["start", "end", "filter", "map", "signedby"].includes(activeCall.name) && activeArgument === 0);
+          const columnContext = Boolean(activeCall && activeArgument === 0 && (
+            ["start", "end", "signedby"].includes(activeCall.name)
+            || (!activeCall.isMethod && ["filter", "map"].includes(activeCall.name))
+          ));
           const listArgumentContext = Boolean(activeCall && ["sum", "average", "avg", "count", "min", "max"].includes(activeCall.name) && activeArgument === 0);
           const listMethodOffsetContext = Boolean(activeCall?.name === "offset" && activeArgument === 0);
           const signedByTextContext = Boolean(activeCall?.name === "signedby" && (activeArgument === 1 || activeArgument === 2));
@@ -282,18 +291,20 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               suggestions.push({ label: String(ordinal), kind: monaco.languages.CompletionItemKind.Value, insertText: String(ordinal), detail: ordinal === 1 ? "第一个 / 倒数第一个（默认）" : `第 ${ordinal} 个 / 倒数第 ${ordinal} 个`, range });
             }
           } else if (conditionContext) {
-            const conditionSource = activeCall?.args[1] ?? "";
+            const conditionSource = activeCall?.args[activeArgument] ?? "";
             const lambda = conditionSource.match(/^\s*(?:\(\s*([\p{L}_][\p{L}\p{N}_]*)\s*\)|([\p{L}_][\p{L}\p{N}_]*))\s*=>/u);
             const rowParameter = lambda?.[1] ?? lambda?.[2];
             const targetColumn = formulaTargetColumn(activeCall?.args[0] ?? "", current.columns[0] ?? "A");
-            const targetValue = rowParameter ? `${rowParameter}.${targetColumn}` : "value";
+            const targetValue = activeCall?.isMethod ? "value" : rowParameter ? `${rowParameter}.${targetColumn}` : "value";
             if (activeCall && ["start", "end", "filter"].includes(activeCall.name) && !rowParameter) {
+              const lambdaLabel = activeCall.isMethod ? "row => value is number" : `row => row.${targetColumn} is number`;
+              const lambdaSnippet = activeCall.isMethod ? "\${1:row} => \${2:value} is number" : `\${1:row} => \${2:row}.${targetColumn} is number`;
               suggestions.push({
-                label: `row => row.${targetColumn} is number`,
+                label: lambdaLabel,
                 kind: monaco.languages.CompletionItemKind.Snippet,
-                insertText: `\${1:row} => \${2:row}.${targetColumn} is number`,
+                insertText: lambdaSnippet,
                 insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
-                detail: `${activeCall.name}() 行条件，可用 row.A 访问同行其他列`,
+                detail: `${activeCall.isMethod ? "List." : ""}${activeCall.name}() 行条件，可用 row.A 访问同行其他列`,
                 sortText: "0_lambda",
                 range,
               });
@@ -323,17 +334,19 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               suggestions.push({ label: operator.label, kind: monaco.languages.CompletionItemKind.Operator, insertText: operator.label, detail: operator.description, sortText: `0_${operator.label}`, range });
             }
           } else if (mapExpressionContext) {
-            const expressionSource = activeCall?.args[1] ?? "";
+            const expressionSource = activeCall?.args[activeArgument] ?? "";
             const lambda = expressionSource.match(/^\s*(?:\(\s*([\p{L}_][\p{L}\p{N}_]*)\s*\)|([\p{L}_][\p{L}\p{N}_]*))\s*=>/u);
             const rowParameter = lambda?.[1] ?? lambda?.[2];
             const targetColumn = formulaTargetColumn(activeCall?.args[0] ?? "", current.columns[0] ?? "A");
             if (!rowParameter) {
+              const mapLabel = activeCall?.isMethod ? "row => value" : `row => row.${targetColumn}`;
+              const mapSnippet = activeCall?.isMethod ? "\${1:row} => \${2:value}" : `\${1:row} => \${2:row}.${targetColumn}`;
               suggestions.push({
-                label: `row => row.${targetColumn}`,
+                label: mapLabel,
                 kind: monaco.languages.CompletionItemKind.Snippet,
-                insertText: `\${1:row} => \${2:row}.${targetColumn}`,
+                insertText: mapSnippet,
                 insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
-                detail: `逐行转换 ${targetColumn} 列，可用 row.A 访问同行其他列`,
+                detail: activeCall?.isMethod ? "逐个转换当前 List 元素，可用 row.A 访问同行其他列" : `逐行转换 ${targetColumn} 列，可用 row.A 访问同行其他列`,
                 sortText: "0_lambda",
                 range,
               });
@@ -353,16 +366,16 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
                   range: referenceRange,
                 });
               }
-              suggestions.push({ label: "value", kind: monaco.languages.CompletionItemKind.Variable, insertText: "value", detail: `当前行 ${targetColumn} 列的值`, range });
+              suggestions.push({ label: "value", kind: monaco.languages.CompletionItemKind.Variable, insertText: "value", detail: activeCall?.isMethod ? "当前 List 元素的值" : `当前行 ${targetColumn} 列的值`, range });
             }
           } else if (listMethodContext) {
             for (const item of FORMULA_LIST_METHODS) {
               suggestions.push({
                 label: item.name,
                 kind: monaco.languages.CompletionItemKind.Method,
-                insertText: item.snippet,
+                insertText: item.methodSnippet ?? item.snippet,
                 insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
-                detail: item.signature,
+                detail: item.methodSignature ?? item.signature,
                 documentation: `${item.description}\n\n返回：${item.returns}`,
                 sortText: `0_method_${item.name}`,
                 range,
@@ -464,9 +477,13 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
           const parameters = item.name === "start" || item.name === "end"
             ? [{ label: "column", documentation: "目标列，例如 C" }, { label: "row => condition", documentation: "可用 row.A 读取同行其他列，例如 row => row.A == \"华东区\"；旧 value 条件仍兼容" }, { label: "index = 1", documentation: item.name === "start" ? "从上往下第几个匹配项，必须是正整数" : "从下往上倒数第几个匹配项，必须是正整数" }]
             : item.name === "filter"
-              ? [{ label: "column", documentation: "要返回的目标列，例如 C" }, { label: "row => condition", documentation: "逐行判断；row.A、row.B 可读取同行其他列，例如 row => row.A == \"华东区\"" }]
+              ? activeCall?.isMethod
+                ? [{ label: "row => condition", documentation: "value 是当前 List 元素；row.A、row.B 可读取同行其他列" }]
+                : [{ label: "column", documentation: "要返回的目标列，例如 C" }, { label: "row => condition", documentation: "逐行判断；row.A、row.B 可读取同行其他列，例如 row => row.A == \"华东区\"" }]
               : item.name === "map"
-                ? [{ label: "column/list", documentation: "目标列或列表公式，例如 C、filter(C, row => row.C is number)" }, { label: "row => expression", documentation: "逐行计算；例如 row => row.C - row.D，支持同行列引用和四则运算" }]
+                ? activeCall?.isMethod
+                  ? [{ label: "row => expression", documentation: "value 是当前 List 元素；可用 row.A 读取同行其他列" }]
+                  : [{ label: "column/list", documentation: "目标列或列表公式，例如 C、filter(C, row => row.C is number)" }, { label: "row => expression", documentation: "逐行计算；例如 row => row.C - row.D，支持同行列引用和四则运算" }]
               : item.name === "if"
                 ? [{ label: "condition", documentation: "支持 I5 is number 等类型判断，以及 >、>=、<、<=、==、!=、and、or、not" }, { label: "whenTrue", documentation: `条件成立时返回的 ${latestRef.current.fieldType === "list" ? "List" : "Number"}` }, { label: "whenFalse", documentation: `条件不成立时返回的 ${latestRef.current.fieldType === "list" ? "List" : "Number"}` }]
               : item.name === "offset"
@@ -477,7 +494,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
                   ? [{ label: "count = 1", documentation: "要舍弃的元素数量，必须是大于等于 0 的整数，默认 1" }]
               : [{ label: "list", documentation: "List 类型字段" }];
           return {
-            value: { signatures: [{ label: item.signature, documentation: item.description, parameters }], activeSignature: 0, activeParameter },
+            value: { signatures: [{ label: activeCall?.isMethod ? item.methodSignature ?? item.signature : item.signature, documentation: item.description, parameters }], activeSignature: 0, activeParameter },
             dispose() {},
           };
         },

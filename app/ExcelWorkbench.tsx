@@ -1153,7 +1153,7 @@ export default function ExcelWorkbench() {
               </> : <>
                 <strong>{draft.type === "list" ? "创建单元格列表" : "计算数值结果"}</strong>
                 <p>{draft.type === "list" ? "输入函数、列名或单元格地址时会自动提示。start/end 的第三个正整数参数指定正数或倒数第几个匹配项。" : "输入函数或字段名时会自动补全。直接引用空白单元格按 0 计算；单元素 List 可自动转为 Number，空列表或多元素 List 需要先聚合。"}</p>
-                <div className="formula-help-functions">{FORMULA_FUNCTIONS.filter((item) => item.availableFor.includes(draft.type) || (draft.type === "number" && item.invocation === "list-method")).map((item) => <button key={item.name} onClick={() => setFormulaContextHelp(item)}><code>{item.name}()</code><span>{item.description}</span></button>)}</div>
+                <div className="formula-help-functions">{FORMULA_FUNCTIONS.filter((item) => item.availableFor.includes(draft.type) || (draft.type === "number" && (item.invocation === "list-method" || item.invocation === "function-and-list-method"))).map((item) => <button key={item.name} onClick={() => setFormulaContextHelp(item)}><code>{item.name}()</code><span>{item.description}</span></button>)}</div>
                 {draft.type === "list" && <div className="condition-hints"><small>可用条件</small>{FORMULA_CONDITIONS.slice(0, 4).map((condition) => <code key={condition.label}>{condition.label}</code>)}<code>row.A / row.B / ...</code><code>and / or / not</code></div>}
               </>}
             </aside>

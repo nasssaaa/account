@@ -231,9 +231,10 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
           const conditionContext = Boolean(activeCall && ["start", "end", "filter"].includes(activeCall.name) && activeArgument === 1);
           const mapExpressionContext = Boolean(activeCall?.name === "map" && activeArgument === 1);
           const ifContext = Boolean(activeCall?.name === "if");
-          const columnContext = Boolean(activeCall && ["start", "end", "filter", "map"].includes(activeCall.name) && activeArgument === 0);
+          const columnContext = Boolean(activeCall && ["start", "end", "filter", "map", "signedby"].includes(activeCall.name) && activeArgument === 0);
           const listArgumentContext = Boolean(activeCall && ["sum", "average", "avg", "count", "min", "max"].includes(activeCall.name) && activeArgument === 0);
           const listMethodOffsetContext = Boolean(activeCall?.name === "offset" && activeArgument === 0);
+          const signedByTextContext = Boolean(activeCall?.name === "signedby" && (activeArgument === 1 || activeArgument === 2));
           const listMethodCountContext = Boolean(activeCall && ["dropfirst", "droplast"].includes(activeCall.name) && activeArgument === 0);
           const trailingListMember = prefix.match(/^([\s\S]+)\.[\p{L}_\p{N}]*$/u);
           const trailingListReceiver = trailingListMember?.[1].trim() ?? "";
@@ -248,7 +249,20 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
             ),
           );
 
-          if (listMethodOffsetContext) {
+          if (signedByTextContext) {
+            const preferred = activeArgument === 1 ? '"借"' : '"贷"';
+            const alternative = activeArgument === 1 ? '"贷"' : '"借"';
+            for (const [index, direction] of [preferred, alternative].entries()) {
+              suggestions.push({
+                label: direction,
+                kind: monaco.languages.CompletionItemKind.Value,
+                insertText: direction,
+                detail: activeArgument === 1 ? "匹配时取正绝对值" : "匹配时取负绝对值",
+                sortText: `${index}_signed_direction`,
+                range,
+              });
+            }
+          } else if (listMethodOffsetContext) {
             for (let rowOffset = -5; rowOffset <= 5; rowOffset += 1) {
               suggestions.push({
                 label: String(rowOffset),
@@ -457,6 +471,8 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
                 ? [{ label: "condition", documentation: "支持 I5 is number 等类型判断，以及 >、>=、<、<=、==、!=、and、or、not" }, { label: "whenTrue", documentation: `条件成立时返回的 ${latestRef.current.fieldType === "list" ? "List" : "Number"}` }, { label: "whenFalse", documentation: `条件不成立时返回的 ${latestRef.current.fieldType === "list" ? "List" : "Number"}` }]
               : item.name === "offset"
                 ? [{ label: "rows", documentation: "整数；正数向下移动，负数向上移动，0 保持不变" }]
+                : item.name === "signedBy"
+                  ? [{ label: "directionColumn", documentation: "读取列表元素同行的方向列，例如 I" }, { label: 'positiveText = "借"', documentation: "匹配时取正绝对值" }, { label: 'negativeText = "贷"', documentation: "匹配时取负绝对值" }]
                 : item.invocation === "list-method"
                   ? [{ label: "count = 1", documentation: "要舍弃的元素数量，必须是大于等于 0 的整数，默认 1" }]
               : [{ label: "list", documentation: "List 类型字段" }];

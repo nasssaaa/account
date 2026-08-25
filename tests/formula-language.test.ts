@@ -91,6 +91,15 @@ test("offset help documents signed row movement as a List method", () => {
   assert.equal(offset?.returns, "List");
 });
 
+test("signedBy help documents default and custom accounting directions", () => {
+  const signedBy = FORMULA_FUNCTIONS.find((item) => item.name === "signedBy");
+  assert.equal(signedBy?.invocation, "list-method");
+  assert.match(signedBy?.signature ?? "", /positiveText = "借"/);
+  assert.match(signedBy?.detail ?? "", /signedBy\(I\).*默认“借”为正、“贷”为负/);
+  assert.match(signedBy?.detail ?? "", /方向为空、未知/);
+  assert.equal(signedBy?.returns, "List");
+});
+
 test("if help documents type-matched conditional results", () => {
   const help = formulaHelpForName("if");
   assert.equal(help?.signature, "if(condition, whenTrue, whenFalse)");

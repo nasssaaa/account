@@ -336,6 +336,64 @@ test("offset validates its required integer and Excel row bounds", () => {
   assert.throws(() => resolveList("A1:A3.offset(-1)", salesSheet), /超出 Excel 有效行号/);
 });
 
+test("signedBy applies debit-positive and credit-negative signs from the same row", () => {
+  const directionSheet: ParsedSheet = {
+    id: "signed-list",
+    name: "借贷方向",
+    rowCount: 4,
+    colCount: 10,
+    cells: Array.from({ length: 4 }, () => Array.from({ length: 10 }, () => ({ value: null, display: "" }))),
+  };
+  directionSheet.cells[0][9] = { value: "期末", display: "期末" };
+  directionSheet.cells[1][8] = { value: "借", display: "借" };
+  directionSheet.cells[1][9] = { value: -5418, display: "5418" };
+  directionSheet.cells[2][8] = { value: "贷", display: "贷" };
+  directionSheet.cells[2][9] = { value: 320, display: "320" };
+
+  assert.deepEqual(resolveList("J2:J3.signedBy(I)", directionSheet), {
+    kind: "list",
+    addresses: ["J2", "J3"],
+    values: [5418, -320],
+  });
+  const fields: FieldDefinition[] = [
+    { id: "opening", name: "opening", type: "number", formula: 'start(J, row => row.J == "期末").offset(1).signedBy(I)' },
+  ];
+  assert.deepEqual(evaluateFieldSet(fields, directionSheet).get("opening")?.value, { kind: "number", value: 5418 });
+});
+
+test("signedBy supports custom direction text", () => {
+  const directionSheet: ParsedSheet = {
+    id: "custom-signed-list",
+    name: "自定义方向",
+    rowCount: 2,
+    colCount: 2,
+    cells: [
+      [{ value: "借方", display: "借方" }, { value: -10, display: "10" }],
+      [{ value: "贷方", display: "贷方" }, { value: 20, display: "20" }],
+    ],
+  };
+  assert.deepEqual(resolveList('B1:B2.signedBy(A, "借方", "贷方")', directionSheet).values, [10, -20]);
+});
+
+test("signedBy validates arguments, values, and unknown directions", () => {
+  const directionSheet: ParsedSheet = {
+    id: "invalid-signed-list",
+    name: "无效方向",
+    rowCount: 2,
+    colCount: 2,
+    cells: [
+      [{ value: "平", display: "平" }, { value: 10, display: "10" }],
+      [{ value: "借", display: "借" }, { value: "金额", display: "金额" }],
+    ],
+  };
+  assert.throws(() => resolveList("B1:B1.signedBy(A)", directionSheet), /方向为“平”/);
+  assert.throws(() => resolveList("B2:B2.signedBy(A)", directionSheet), /B2 不能转换为 Number/);
+  assert.throws(() => resolveList("B1:B1.signedBy()", directionSheet), /需要方向列/);
+  assert.throws(() => resolveList('B1:B1.signedBy(A, "借")', directionSheet), /需要方向列/);
+  assert.throws(() => resolveList("B1:B1.signedBy(C)", directionSheet), /工作表中不存在 C 列/);
+  assert.throws(() => resolveList('B1:B1.signedBy(A, "借", "借")', directionSheet), /不能相同/);
+});
+
 test("chained List methods work on List fields and inside Number aggregates", () => {
   const fields: FieldDefinition[] = [
     { id: "income", name: "income", type: "list", formula: "filter(C, row => row.C is number)" },

@@ -366,7 +366,7 @@ function compileMapExpression(source: string, scope: ConditionCompileScope): Ope
   }
 }
 
-function parseSingleColumnArgument(source: string, sheet: ParsedSheet, functionName: "filter" | "map"): { column: number; columnName: string } {
+function parseSingleColumnArgument(source: string, sheet: ParsedSheet, functionName: "filter" | "map" | "signedBy"): { column: number; columnName: string } {
   const target = source.match(/^([A-Z]+)(?:\s*:\s*([A-Z]+))?$/i);
   if (!target || (target[2] && target[1].toUpperCase() !== target[2].toUpperCase())) {
     throw new Error(`${functionName}() 第一个参数必须是单列，例如 C（旧写法 C:C 也支持）`);
@@ -375,6 +375,16 @@ function parseSingleColumnArgument(source: string, sheet: ParsedSheet, functionN
   const column = columnToIndex(columnName);
   if (column >= sheet.colCount) throw new Error(`工作表中不存在 ${columnName} 列`);
   return { column, columnName };
+}
+
+function parseQuotedTextArgument(source: string, functionName: string, parameterName: string): string {
+  const doubleQuoted = source.match(/^"((?:\\.|[^"\\])*)"$/);
+  const singleQuoted = source.match(/^'((?:\\.|[^'\\])*)'$/);
+  const raw = doubleQuoted?.[1] ?? singleQuoted?.[1];
+  if (raw === undefined) throw new Error(`${functionName}() 的 ${parameterName} 必须是带引号的文本`);
+  const value = raw.replace(/\\([\\"'])/g, "$1").trim();
+  if (!value) throw new Error(`${functionName}() 的 ${parameterName} 不能为空`);
+  return value;
 }
 
 function parseRowLambda(source: string): { rowParameter: string; expression: string } | null {
@@ -533,7 +543,7 @@ const EXCEL_MAX_ROW = 1_048_576;
 export function resolveList(formula: string, sheet: ParsedSheet, resolveSymbol?: SymbolResolver): ListValue {
   const source = formula.trim().replace(/;$/, "").trim();
 
-  const chainedMethod = source.match(/^([\s\S]+)\.\s*(dropFirst|dropLast|offset)\s*\(([\s\S]*)\)$/i);
+  const chainedMethod = source.match(/^([\s\S]+)\.\s*(dropFirst|dropLast|offset|signedBy)\s*\(([\s\S]*)\)$/i);
   if (chainedMethod) {
     const receiver = resolveList(chainedMethod[1], sheet, resolveSymbol);
     const methodName = chainedMethod[2];
@@ -563,6 +573,37 @@ export function resolveList(formula: string, sheet: ParsedSheet, resolveSymbol?:
         values.push(valueAt(sheet, targetRowNumber - 1, columnToIndex(columnName)));
       }
       return { kind: "list", addresses, values };
+    }
+
+    if (normalizedMethodName === "signedby") {
+      if ((args.length !== 1 && args.length !== 3) || args.some((argument) => !argument)) {
+        throw new Error('signedBy() 需要方向列，或方向列、正向文本、负向文本三个参数');
+      }
+      const { column: directionColumn, columnName: directionColumnName } = parseSingleColumnArgument(args[0], sheet, "signedBy");
+      const positiveText = args.length === 1 ? "借" : parseQuotedTextArgument(args[1], "signedBy", "正向文本");
+      const negativeText = args.length === 1 ? "贷" : parseQuotedTextArgument(args[2], "signedBy", "负向文本");
+      if (positiveText === negativeText) throw new Error("signedBy() 的正向文本和负向文本不能相同");
+
+      const values: CellPrimitive[] = [];
+      for (let index = 0; index < receiver.addresses.length; index += 1) {
+        const address = receiver.addresses[index];
+        const cell = address.match(/^([A-Z]+)(\d+)$/i);
+        if (!cell) throw new Error(`signedBy() 无法识别来源地址：${address}`);
+        const numeric = coerceCellValueToNumber(receiver.values[index]);
+        if (!numeric.converted) throw new Error(`signedBy() 的 ${address} 不能转换为 Number`);
+
+        const row = Number(cell[2]) - 1;
+        const directionAddress = `${directionColumnName}${row + 1}`;
+        const directionValue = valueAt(sheet, row, directionColumn);
+        const direction = typeof directionValue === "string" ? directionValue.trim() : directionValue;
+        if (direction === positiveText) values.push(Math.abs(numeric.value!));
+        else if (direction === negativeText) values.push(-Math.abs(numeric.value!));
+        else {
+          const actual = direction === null || direction === "" ? "空白" : `“${String(direction)}”`;
+          throw new Error(`signedBy() 在 ${address} 同行的 ${directionAddress} 方向为${actual}，只接受“${positiveText}”或“${negativeText}”`);
+        }
+      }
+      return { kind: "list", addresses: [...receiver.addresses], values };
     }
 
     if (args.length > 1 || args.some((argument) => !argument)) {
@@ -737,7 +778,7 @@ export function resolveList(formula: string, sheet: ParsedSheet, resolveSymbol?:
     return resolved;
   }
 
-  throw new Error("列表公式需要使用 []、[A1, A3]、A1:A10、start/end、filter(...)、map(...)、List 字段或 List 链式方法（offset/dropFirst/dropLast）");
+  throw new Error("列表公式需要使用 []、[A1, A3]、A1:A10、start/end、filter(...)、map(...)、List 字段或 List 链式方法（offset/signedBy/dropFirst/dropLast）");
 }
 
 type ExpressionValue = number | ListValue | null;
@@ -917,7 +958,7 @@ class NumberExpressionParser {
       const methodStart = cursor;
       cursor += 1;
       while (/\s/.test(this.source[cursor] ?? "")) cursor += 1;
-      const method = this.source.slice(cursor).match(/^(offset|dropFirst|dropLast)\b/i);
+      const method = this.source.slice(cursor).match(/^(offset|signedBy|dropFirst|dropLast)\b/i);
       if (!method) {
         if (!foundMethod) return null;
         cursor = methodStart;

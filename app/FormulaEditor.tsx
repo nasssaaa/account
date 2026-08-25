@@ -235,10 +235,17 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
           const listArgumentContext = Boolean(activeCall && ["sum", "average", "avg", "count", "min", "max"].includes(activeCall.name) && activeArgument === 0);
           const listMethodOffsetContext = Boolean(activeCall?.name === "offset" && activeArgument === 0);
           const listMethodCountContext = Boolean(activeCall && ["dropfirst", "droplast"].includes(activeCall.name) && activeArgument === 0);
+          const trailingListMember = prefix.match(/^([\s\S]+)\.[\p{L}_\p{N}]*$/u);
+          const trailingListReceiver = trailingListMember?.[1].trim() ?? "";
           const listMethodContext = Boolean(
-            prefix.match(/\.[\p{L}_\p{N}]*$/u)
+            trailingListMember
             && !(ifContext && activeArgument === 0)
-            && (current.fieldType === "list" || listArgumentContext),
+            && (
+              current.fieldType === "list"
+              || listArgumentContext
+              || /[\])]$/.test(trailingListReceiver)
+              || current.fields.some((field) => field.type === "list" && field.name === trailingListReceiver)
+            ),
           );
 
           if (listMethodOffsetContext) {

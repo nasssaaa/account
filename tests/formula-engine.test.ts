@@ -141,6 +141,34 @@ test("Number formulas reject empty, multi-element, and non-convertible Lists", (
   assert.match(results.get("text-number")?.error ?? "", /唯一元素 A2 不能转换为 Number/);
 });
 
+test("Number formulas finish List method chains before single-element conversion", () => {
+  const chainSheet: ParsedSheet = {
+    id: "number-list-chain",
+    name: "客户对账单",
+    rowCount: 7,
+    colCount: 10,
+    cells: Array.from({ length: 7 }, () => Array.from({ length: 10 }, () => ({ value: null, display: "" }))),
+  };
+  chainSheet.cells[4][9] = { value: "期末", display: "期末" };
+  chainSheet.cells[5][9] = { value: 245.5, display: "245.5" };
+  const fields: FieldDefinition[] = [
+    { id: "start-offset", name: "moneyStart", type: "number", formula: 'start(J, row => row.J == "期末", 1).offset(1)' },
+  ];
+  const results = evaluateFieldSet(fields, chainSheet);
+  assert.deepEqual(results.get("start-offset")?.value, { kind: "number", value: 245.5 });
+});
+
+test("Number formulas accept single results from filter and chained List fields", () => {
+  const fields: FieldDefinition[] = [
+    { id: "income", name: "income", type: "list", formula: "filter(C, row => row.C is number)" },
+    { id: "last", name: "last", type: "number", formula: "income.dropFirst(6)" },
+    { id: "filtered", name: "filtered", type: "number", formula: "filter(C, row => row.C > 200000)" },
+  ];
+  const results = evaluateFieldSet(fields, salesSheet);
+  assert.deepEqual(results.get("last")?.value, { kind: "number", value: 201500 });
+  assert.deepEqual(results.get("filtered")?.value, { kind: "number", value: 201500 });
+});
+
 test("number if supports logical conditions, grouping, aggregates, and nesting", () => {
   const fields: FieldDefinition[] = [
     { id: "income", name: "income", type: "list", formula: "start(C, value is number):end(C, value is number)" },

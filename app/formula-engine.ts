@@ -829,6 +829,7 @@ class NumberExpressionParser {
 
   private parsePrimary(): ExpressionValue {
     this.skipWhitespace();
+    const primaryStart = this.position;
     if (this.source[this.position] === "(") {
       this.position += 1;
       const value = this.parseAdditive();
@@ -839,7 +840,8 @@ class NumberExpressionParser {
     }
 
     if (this.source[this.position] === "[") {
-      return resolveList(this.readListLiteralSource(), this.sheet, this.resolveSymbol);
+      const list = resolveList(this.readListLiteralSource(), this.sheet, this.resolveSymbol);
+      return this.resolveTrailingListMethodChain(primaryStart) ?? list;
     }
 
     const rest = this.source.slice(this.position);
@@ -865,7 +867,13 @@ class NumberExpressionParser {
         return this.callListAggregate(name, this.readFunctionArgumentSources(name));
       }
       if (normalizedName === "start" || normalizedName === "end") {
-        return this.callNumberEndpoint(name, this.readFunctionArgumentSources(name));
+        const args = this.readFunctionArgumentSources(name);
+        return this.resolveTrailingListMethodChain(primaryStart) ?? this.callNumberEndpoint(name, args);
+      }
+      if (normalizedName === "filter" || normalizedName === "map") {
+        this.readFunctionArgumentSources(name);
+        const chained = this.resolveTrailingListMethodChain(primaryStart);
+        return chained ?? resolveList(this.source.slice(primaryStart, this.position), this.sheet, this.resolveSymbol);
       }
       const args: ExpressionValue[] = [];
       this.skipWhitespace();
@@ -896,7 +904,55 @@ class NumberExpressionParser {
     }
 
     const resolved = this.resolveSymbol(name);
-    return resolved.kind === "number" ? resolved.value : resolved;
+    if (resolved.kind === "number") return resolved.value;
+    return this.resolveTrailingListMethodChain(primaryStart) ?? resolved;
+  }
+
+  private resolveTrailingListMethodChain(start: number): ListValue | null {
+    let cursor = this.position;
+    let foundMethod = false;
+    while (true) {
+      while (/\s/.test(this.source[cursor] ?? "")) cursor += 1;
+      if (this.source[cursor] !== ".") break;
+      const methodStart = cursor;
+      cursor += 1;
+      while (/\s/.test(this.source[cursor] ?? "")) cursor += 1;
+      const method = this.source.slice(cursor).match(/^(offset|dropFirst|dropLast)\b/i);
+      if (!method) {
+        if (!foundMethod) return null;
+        cursor = methodStart;
+        break;
+      }
+      cursor += method[0].length;
+      while (/\s/.test(this.source[cursor] ?? "")) cursor += 1;
+      if (this.source[cursor] !== "(") throw new Error(`${method[0]}() 缺少左括号 (`);
+
+      let depth = 0;
+      let quote: "'" | '"' | null = null;
+      let closed = false;
+      for (; cursor < this.source.length; cursor += 1) {
+        const character = this.source[cursor];
+        if (quote) {
+          if (character === quote && this.source[cursor - 1] !== "\\") quote = null;
+          continue;
+        }
+        if (character === "'" || character === '"') quote = character;
+        else if (character === "(") depth += 1;
+        else if (character === ")") {
+          depth -= 1;
+          if (depth === 0) {
+            cursor += 1;
+            closed = true;
+            break;
+          }
+        }
+      }
+      if (!closed) throw new Error(`${method[0]}() 缺少右括号 )`);
+      foundMethod = true;
+    }
+    if (!foundMethod) return null;
+    this.position = cursor;
+    return resolveList(this.source.slice(start, cursor), this.sheet, this.resolveSymbol);
   }
 
   private call(name: string, args: ExpressionValue[]): number {

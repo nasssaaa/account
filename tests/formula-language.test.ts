@@ -58,6 +58,7 @@ test("start and end help recommend row-aware lambdas", () => {
   assert.equal(formulaHelpForName("start")?.signature, "start(column, row => condition, index = 1)");
   assert.equal(formulaHelpForName("end")?.signature, "end(column, row => condition, index = 1)");
   assert.match(formulaHelpForName("start")?.detail ?? "", /row\.A/);
+  assert.match(formulaHelpForName("start")?.detail ?? "", /后接 offset\/dropFirst\/dropLast 时会先作为单元素 List/);
   assert.equal(formulaHelpForName("start")?.returns, "Cell / Number / List / null");
   assert.equal(formulaHelpForName("end")?.returns, "Cell / Number / List / null");
   assert.match(formulaHelpForName("start")?.detail ?? "", /找不到时返回 null/);

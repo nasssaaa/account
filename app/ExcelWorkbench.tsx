@@ -1107,7 +1107,18 @@ export default function ExcelWorkbench() {
 
           <div className="formula-dialog-meta">
             <div className="field-type-control"><span>字段类型</span><div className="segmented" role="group" aria-label="字段类型"><button aria-keyshortcuts="Alt+1" title="切换为 List（Alt+1）" className={draft.type === "list" ? "active" : ""} onClick={() => { setFormulaContextHelp(null); setDraft((current) => ({ ...current, type: "list" })); }}><span>List</span><kbd>Alt+1</kbd></button><button aria-keyshortcuts="Alt+2" title="切换为 Number（Alt+2）" className={draft.type === "number" ? "active" : ""} onClick={() => { setFormulaContextHelp(null); setDraft((current) => ({ ...current, type: "number" })); }}><span>Number</span><kbd>Alt+2</kbd></button></div></div>
-            <label>字段名称<input ref={fieldNameInputRef} value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); formulaEditorRef.current?.focus(); } }} placeholder={draft.type === "list" ? "例如 income" : "例如 total"} />{draftNameError && <small className="field-name-error"><AlertCircle size={12} /> {draftNameError}</small>}</label>
+            <label>字段名称<input ref={fieldNameInputRef} aria-keyshortcuts="Control+S Meta+S" value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} onKeyDown={(event) => {
+              if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+                event.preventDefault();
+                event.stopPropagation();
+                if (canSubmitDraft) void submitField();
+                return;
+              }
+              if (event.key === "Enter") {
+                event.preventDefault();
+                formulaEditorRef.current?.focus();
+              }
+            }} placeholder={draft.type === "list" ? "例如 income" : "例如 total"} />{draftNameError && <small className="field-name-error"><AlertCircle size={12} /> {draftNameError}</small>}</label>
           </div>
 
           <div className="formula-workspace">
@@ -1159,7 +1170,7 @@ export default function ExcelWorkbench() {
                   : <div className="preview-empty">输入公式后将在这里显示结果</div>}
           </section>
 
-          <footer><span className="dialog-save-note">保存后直接更新当前字段集</span><button className="secondary" onClick={() => setDialog(null)}>取消</button><button className="primary" disabled={!canSubmitDraft} onClick={() => void submitField()}><Save size={14} /> 保存字段</button></footer>
+          <footer><span className="dialog-save-note">Ctrl+S 保存并更新当前字段集</span><button className="secondary" onClick={() => setDialog(null)}>取消</button><button className="primary" disabled={!canSubmitDraft} onClick={() => void submitField()}><Save size={14} /> 保存字段</button></footer>
         </section>
       </div>}
 

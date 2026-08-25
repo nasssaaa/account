@@ -179,6 +179,37 @@ test("list literals combine List fields and can be aggregated by Number formulas
   assert.deepEqual(results.get("empty")?.value, { kind: "list", addresses: [], values: [] });
 });
 
+test("dropFirst and dropLast trim Lists and support chaining", () => {
+  const source = "filter(C, row => row.C is number)";
+  assert.deepEqual(resolveList(`${source}.dropFirst()`, salesSheet).addresses, ["C3", "C4", "C5", "C6", "C7", "C8"]);
+  assert.deepEqual(resolveList(`${source}.dropLast()`, salesSheet).addresses, ["C2", "C3", "C4", "C5", "C6", "C7"]);
+  assert.deepEqual(resolveList(`${source}.dropFirst(2).dropLast(3)`, salesSheet).addresses, ["C4", "C5"]);
+  assert.deepEqual(resolveList("[A2:A4].dropFirst().dropLast()", salesSheet).addresses, ["A3"]);
+  assert.deepEqual(resolveList(`${source}.DROPFirst(0)`, salesSheet).addresses, resolveList(source, salesSheet).addresses);
+  assert.deepEqual(resolveList(`${source}.dropLast(99)`, salesSheet), { kind: "list", addresses: [], values: [] });
+});
+
+test("chained List methods work on List fields and inside Number aggregates", () => {
+  const fields: FieldDefinition[] = [
+    { id: "income", name: "income", type: "list", formula: "filter(C, row => row.C is number)" },
+    { id: "middle", name: "middle", type: "list", formula: "income.dropFirst().dropLast()" },
+    { id: "middle-total", name: "middleTotal", type: "number", formula: "sum(income.dropFirst().dropLast())" },
+  ];
+  const results = evaluateFieldSet(fields, salesSheet);
+  assert.deepEqual(results.get("middle")?.value, {
+    kind: "list",
+    addresses: ["C3", "C4", "C5", "C6", "C7"],
+    values: [96800, 153600, 87200, 172300, 118900],
+  });
+  assert.deepEqual(results.get("middle-total")?.value, { kind: "number", value: 628800 });
+});
+
+test("dropFirst and dropLast validate their optional count", () => {
+  assert.throws(() => resolveList("A1:A3.dropFirst(-1)", salesSheet), /数量必须是大于等于 0 的整数/);
+  assert.throws(() => resolveList("A1:A3.dropLast(1.5)", salesSheet), /数量必须是大于等于 0 的整数/);
+  assert.throws(() => resolveList("A1:A3.dropFirst(1, 2)", salesSheet), /只接受一个可选的舍弃数量/);
+});
+
 test("list literals reject empty items and non-cell scalar values", () => {
   assert.throws(() => resolveList("[A1,,B1]", salesSheet), /第 2 项不能为空/);
   assert.throws(() => resolveList("[123]", salesSheet), /第 1 项必须是单元格或 List/);

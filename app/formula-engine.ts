@@ -531,6 +531,29 @@ type SymbolResolver = (name: string) => EvaluatedValue;
 export function resolveList(formula: string, sheet: ParsedSheet, resolveSymbol?: SymbolResolver): ListValue {
   const source = formula.trim().replace(/;$/, "").trim();
 
+  const chainedMethod = source.match(/^([\s\S]+)\.\s*(dropFirst|dropLast)\s*\(([\s\S]*)\)$/i);
+  if (chainedMethod) {
+    const receiver = resolveList(chainedMethod[1], sheet, resolveSymbol);
+    const argumentSource = chainedMethod[3].trim();
+    const args = argumentSource ? splitTopLevelArguments(argumentSource) : [];
+    if (args.length > 1 || args.some((argument) => !argument)) {
+      throw new Error(`${chainedMethod[2]}() 只接受一个可选的舍弃数量`);
+    }
+    const countSource = args[0] ?? "1";
+    if (!/^\d+$/.test(countSource)) {
+      throw new Error(`${chainedMethod[2]}() 的数量必须是大于等于 0 的整数`);
+    }
+    const count = Number(countSource);
+    const isDropFirst = chainedMethod[2].toLowerCase() === "dropfirst";
+    const start = isDropFirst ? Math.min(count, receiver.addresses.length) : 0;
+    const end = isDropFirst ? receiver.addresses.length : Math.max(0, receiver.addresses.length - count);
+    return {
+      kind: "list",
+      addresses: receiver.addresses.slice(start, end),
+      values: receiver.values.slice(start, end),
+    };
+  }
+
   const conditional = source.match(/^if\s*\(([\s\S]*)\)$/i);
   if (conditional) {
     const args = splitTopLevelArguments(conditional[1]);
@@ -685,7 +708,7 @@ export function resolveList(formula: string, sheet: ParsedSheet, resolveSymbol?:
     return resolved;
   }
 
-  throw new Error("列表公式需要使用 []、[A1, A3]、A1:A10、start/end、filter(...)、map(...) 或 List 字段");
+  throw new Error("列表公式需要使用 []、[A1, A3]、A1:A10、start/end、filter(...)、map(...)、List 字段或 List 链式方法");
 }
 
 type ExpressionValue = number | ListValue | null;

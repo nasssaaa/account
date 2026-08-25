@@ -4,7 +4,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import type { editor as MonacoEditor, languages as MonacoLanguages } from "monaco-editor";
 import type { FieldType } from "./domain";
 import {
-  FORMULA_CONDITIONS, FORMULA_CONDITION_OPERATORS, FORMULA_FUNCTIONS, formulaHelpForName,
+  FORMULA_CONDITIONS, FORMULA_CONDITION_OPERATORS, FORMULA_FUNCTIONS, FORMULA_LIST_METHODS, formulaHelpForName,
   type FormulaEditorDiagnostic, type FormulaHelp,
 } from "./formula-language";
 
@@ -98,7 +98,7 @@ function activeFormulaCall(prefix: string): ActiveFormulaCall | null {
       stack.push({ index, name });
     } else if (character === ")") stack.pop();
   }
-  const knownNames = new Set(FORMULA_FUNCTIONS.map((item) => item.name));
+  const knownNames = new Set(FORMULA_FUNCTIONS.map((item) => item.name.toLowerCase()));
   const active = [...stack].reverse().find((item) => item.name && knownNames.has(item.name));
   return active?.name ? { name: active.name, args: splitActiveArguments(prefix.slice(active.index + 1)) } : null;
 }
@@ -178,7 +178,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               [/-?\d+(?:\.\d+)?/, "number"],
               [/"([^"\\]|\\.)*"|'([^'\\]|\\.)*'/, "string"],
               [/[+\-*/=<>!]+/, "operator"],
-              [/[()[\]:,;]/, "delimiter"],
+              [/[()[\]:,.;]/, "delimiter"],
               [/\s+/, "white"],
             ],
           },
@@ -231,8 +231,18 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
           const ifContext = Boolean(activeCall?.name === "if");
           const columnContext = Boolean(activeCall && ["start", "end", "filter", "map"].includes(activeCall.name) && activeArgument === 0);
           const listArgumentContext = Boolean(activeCall && ["sum", "average", "avg", "count", "min", "max"].includes(activeCall.name) && activeArgument === 0);
+          const listMethodCountContext = Boolean(activeCall && ["dropfirst", "droplast"].includes(activeCall.name) && activeArgument === 0);
+          const listMethodContext = Boolean(
+            prefix.match(/\.[\p{L}_\p{N}]*$/u)
+            && !(ifContext && activeArgument === 0)
+            && (current.fieldType === "list" || listArgumentContext),
+          );
 
-          if (ordinalContext) {
+          if (listMethodCountContext) {
+            for (let count = 0; count <= 5; count += 1) {
+              suggestions.push({ label: String(count), kind: monaco.languages.CompletionItemKind.Value, insertText: String(count), detail: count === 0 ? "不舍弃元素" : `舍弃 ${count} 个元素`, range });
+            }
+          } else if (ordinalContext) {
             for (let ordinal = 1; ordinal <= 5; ordinal += 1) {
               suggestions.push({ label: String(ordinal), kind: monaco.languages.CompletionItemKind.Value, insertText: String(ordinal), detail: ordinal === 1 ? "第一个 / 倒数第一个（默认）" : `第 ${ordinal} 个 / 倒数第 ${ordinal} 个`, range });
             }
@@ -310,9 +320,22 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               }
               suggestions.push({ label: "value", kind: monaco.languages.CompletionItemKind.Variable, insertText: "value", detail: `当前行 ${targetColumn} 列的值`, range });
             }
+          } else if (listMethodContext) {
+            for (const item of FORMULA_LIST_METHODS) {
+              suggestions.push({
+                label: item.name,
+                kind: monaco.languages.CompletionItemKind.Method,
+                insertText: item.snippet,
+                insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
+                detail: item.signature,
+                documentation: `${item.description}\n\n返回：${item.returns}`,
+                sortText: `0_method_${item.name}`,
+                range,
+              });
+            }
           } else if (ifContext) {
             const suggestionType = activeArgument === 0 ? "number" : current.fieldType;
-            for (const item of FORMULA_FUNCTIONS.filter((entry) => entry.availableFor.includes(suggestionType))) {
+            for (const item of FORMULA_FUNCTIONS.filter((entry) => entry.invocation !== "list-method" && entry.availableFor.includes(suggestionType))) {
               const insertText = item.name === "if" && suggestionType === "list"
                 ? "if(${1:I5} is number, ${2:A1:A10}, ${3:B1:B10})"
                 : item.snippet;
@@ -344,7 +367,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
             }
           } else {
             const suggestionType = listArgumentContext ? "list" : current.fieldType;
-            for (const item of FORMULA_FUNCTIONS.filter((entry) => entry.availableFor.includes(suggestionType))) {
+            for (const item of FORMULA_FUNCTIONS.filter((entry) => entry.invocation !== "list-method" && entry.availableFor.includes(suggestionType))) {
               const insertText = item.name === "if" && suggestionType === "list"
                 ? "if(${1:I5} is number, ${2:A1:A10}, ${3:B1:B10})"
                 : item.snippet;
@@ -400,7 +423,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
         provideSignatureHelp(model, position) {
           const prefix = model.getValue().slice(0, model.getOffsetAt(position));
           const activeCall = activeFormulaCall(prefix);
-          const item = activeCall ? FORMULA_FUNCTIONS.find((entry) => entry.name === activeCall.name) : undefined;
+          const item = activeCall ? FORMULA_FUNCTIONS.find((entry) => entry.name.toLowerCase() === activeCall.name) : undefined;
           if (!item) return null;
           const activeParameter = Math.min(2, (activeCall?.args.length ?? 1) - 1);
           const parameters = item.name === "start" || item.name === "end"
@@ -411,6 +434,8 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
                 ? [{ label: "column/list", documentation: "目标列或列表公式，例如 C、filter(C, row => row.C is number)" }, { label: "row => expression", documentation: "逐行计算；例如 row => row.C - row.D，支持同行列引用和四则运算" }]
               : item.name === "if"
                 ? [{ label: "condition", documentation: "支持 I5 is number 等类型判断，以及 >、>=、<、<=、==、!=、and、or、not" }, { label: "whenTrue", documentation: `条件成立时返回的 ${latestRef.current.fieldType === "list" ? "List" : "Number"}` }, { label: "whenFalse", documentation: `条件不成立时返回的 ${latestRef.current.fieldType === "list" ? "List" : "Number"}` }]
+              : item.invocation === "list-method"
+                ? [{ label: "count = 1", documentation: "要舍弃的元素数量，必须是大于等于 0 的整数，默认 1" }]
               : [{ label: "list", documentation: "List 类型字段" }];
           return {
             value: { signatures: [{ label: item.signature, documentation: item.description, parameters }], activeSignature: 0, activeParameter },

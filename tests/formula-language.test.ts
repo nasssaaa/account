@@ -30,6 +30,7 @@ test("engine errors highlight the field that caused the problem", () => {
 
 test("formula help is case insensitive", () => {
   assert.equal(formulaHelpForName("AVERAGE")?.returns, "Number");
+  assert.equal(formulaHelpForName("DROPFIRST")?.signature, "list.dropFirst(count = 1)");
 });
 
 test("formula snippets do not create linked multi-cursor placeholders", () => {
@@ -59,6 +60,17 @@ test("map help describes row transformation results", () => {
   const help = formulaHelpForName("map");
   assert.equal(help?.signature, "map(column/list, row => expression)");
   assert.match(help?.detail ?? "", /row\.C - row\.D/);
+});
+
+test("List trimming methods document chain syntax and optional counts", () => {
+  const dropFirst = FORMULA_FUNCTIONS.find((item) => item.name === "dropFirst");
+  const dropLast = FORMULA_FUNCTIONS.find((item) => item.name === "dropLast");
+  assert.equal(dropFirst?.invocation, "list-method");
+  assert.equal(dropLast?.invocation, "list-method");
+  assert.match(dropFirst?.detail ?? "", /默认为 1/);
+  assert.match(dropLast?.detail ?? "", /链式调用/);
+  assert.equal(dropFirst?.returns, "List");
+  assert.equal(dropLast?.returns, "List");
 });
 
 test("if help documents type-matched conditional results", () => {

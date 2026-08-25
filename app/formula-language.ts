@@ -18,6 +18,7 @@ export interface FormulaEditorDiagnostic {
 export interface FormulaFunction extends FormulaHelp {
   snippet: string;
   availableFor: FieldType[];
+  invocation?: "function" | "list-method";
 }
 
 export const FORMULA_FUNCTIONS: FormulaFunction[] = [
@@ -25,13 +26,17 @@ export const FORMULA_FUNCTIONS: FormulaFunction[] = [
   { name: "end", signature: "end(column, row => condition, index = 1)", description: "从下往上查找倒数第 index 个符合条件的单元格", detail: "在范围两端使用时返回单元格位置；单独用于 Number 公式时返回单元格数值；单独用于 List 公式时返回仅含该单元格的 List。找不到时返回 null；范围运算 : 任一端为 null 或左端点位于右端点之后时返回空列表。固定端点即使单元格内容为空也仍是有效位置。Lambda 可用 row.A、row.B 读取同行其他列。", returns: "Cell / Number / List / null", snippet: "end(${1:C}, ${2:row} => ${3:row}.${4:C} is number, ${5:1})", availableFor: ["list", "number"] },
   { name: "filter", signature: "filter(column, row => condition)", description: "按行筛选目标列，可在条件中访问同行其他列", detail: "例如 filter(C, row => row.A == \"华东区\" and row.C > 0)。返回匹配行的 C 列单元格；旧写法 filter(C:C, value is number) 仍兼容。", returns: "List", snippet: "filter(${1:C}, ${2:row} => ${3:row}.${4:C} is number)", availableFor: ["list"] },
   { name: "map", signature: "map(column/list, row => expression)", description: "逐行转换列表值，可访问同行其他列", detail: "例如 map(filter(C, row => row.C is number), row => row.C - row.D)。返回地址保持不变，列表值替换为每行表达式的结果；支持 +、-、*、/ 和括号。", returns: "List", snippet: "map(${1:C}, ${2:row} => ${3:row}.${4:C})", availableFor: ["list"] },
-  { name: "if", signature: "if(condition, whenTrue, whenFalse)", description: "根据条件选择符合当前字段类型的结果", detail: "Number 公式最终命中的分支必须是 Number；List 公式最终命中的分支必须是 []、范围、start/end、filter、map、List 字段或嵌套 List if。未命中的分支不会计算。", returns: "Number / List", snippet: "if(${1:I5} is number, ${2:I5}, ${3:0})", availableFor: ["number", "list"] },
+  { name: "dropFirst", signature: "list.dropFirst(count = 1)", description: "舍弃列表开头的若干元素", detail: "返回一个新 List，不修改原列表。count 默认为 1，必须是大于等于 0 的整数；超过列表长度时返回空列表。可以继续链式调用 dropLast() 或 dropFirst()。", returns: "List", snippet: "dropFirst(${1:1})", availableFor: ["list"], invocation: "list-method" },
+  { name: "dropLast", signature: "list.dropLast(count = 1)", description: "舍弃列表末尾的若干元素", detail: "返回一个新 List，不修改原列表。count 默认为 1，必须是大于等于 0 的整数；超过列表长度时返回空列表。可以继续链式调用 dropFirst() 或 dropLast()。", returns: "List", snippet: "dropLast(${1:1})", availableFor: ["list"], invocation: "list-method" },
+  { name: "if", signature: "if(condition, whenTrue, whenFalse)", description: "根据条件选择符合当前字段类型的结果", detail: "Number 公式最终命中的分支必须是 Number；List 公式最终命中的分支必须是 []、范围、start/end、filter、map、List 字段、List 链式方法或嵌套 List if。未命中的分支不会计算。", returns: "Number / List", snippet: "if(${1:I5} is number, ${2:I5}, ${3:0})", availableFor: ["number", "list"] },
   { name: "sum", signature: "sum(list)", description: "求列表中所有数值的总和", detail: "参数必须是 List 字段。", returns: "Number", snippet: "sum(${1:list})", availableFor: ["number"] },
   { name: "average", signature: "average(list)", description: "计算列表中数值的平均值", detail: "空列表或没有数值时会报错。", returns: "Number", snippet: "average(${1:list})", availableFor: ["number"] },
   { name: "count", signature: "count(list)", description: "统计列表中的非空单元格数量", detail: "文本和数值都会计入。", returns: "Number", snippet: "count(${1:list})", availableFor: ["number"] },
   { name: "min", signature: "min(list)", description: "返回列表中的最小数值", detail: "列表中至少需要一个数值。", returns: "Number", snippet: "min(${1:list})", availableFor: ["number"] },
   { name: "max", signature: "max(list)", description: "返回列表中的最大数值", detail: "列表中至少需要一个数值。", returns: "Number", snippet: "max(${1:list})", availableFor: ["number"] },
 ];
+
+export const FORMULA_LIST_METHODS = FORMULA_FUNCTIONS.filter((item) => item.invocation === "list-method");
 
 export const FORMULA_CONDITIONS = [
   { label: "value is number", description: "单元格是有限数值" },
@@ -106,5 +111,5 @@ export function diagnosticFromError(formula: string, message: string): FormulaEd
 }
 
 export function formulaHelpForName(name: string): FormulaHelp | null {
-  return FORMULA_FUNCTIONS.find((item) => item.name === name.toLowerCase()) ?? null;
+  return FORMULA_FUNCTIONS.find((item) => item.name.toLowerCase() === name.toLowerCase()) ?? null;
 }

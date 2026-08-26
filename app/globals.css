@@ -141,10 +141,12 @@ button { color: inherit; font: inherit; }
 .grid-wrap::-webkit-scrollbar-track:horizontal { background: #1b1b1b; }
 .grid-wrap::-webkit-scrollbar-thumb:horizontal { min-width: 40px; border: 2px solid #1b1b1b; border-radius: 6px; background: rgba(145,145,145,.72); background-clip: padding-box; }
 .grid-wrap::-webkit-scrollbar-thumb:horizontal:hover { background: rgba(180,180,180,.86); background-clip: padding-box; }
-.excel-grid { width: 100%; min-width: 720px; border-collapse: collapse; table-layout: fixed; font-family: var(--font-geist-mono), "Microsoft YaHei", monospace; font-size: 12px; user-select: none; }
+.excel-grid { width: 100%; min-width: 720px; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-family: var(--font-geist-mono), "Microsoft YaHei", monospace; font-size: 12px; user-select: none; }
 .excel-grid th, .excel-grid td { height: 25px; border-right: 1px solid #353535; border-bottom: 1px solid #353535; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
-.excel-grid .column-letters th { height: 22px; background: #252525; color: #8c8c8c; text-align: center; padding: 0; }
+.excel-grid .column-letters th { position: sticky; z-index: 4; top: 0; height: 22px; background: #252525; color: #8c8c8c; text-align: center; padding: 0; box-shadow: 0 1px 0 #404040; }
 .excel-grid .corner, .excel-grid .row-number { width: 42px; background: #252525; color: #707070; text-align: center; padding: 0; }
+.excel-grid .row-number { position: sticky; z-index: 3; left: 0; box-shadow: 1px 0 0 #404040; }
+.excel-grid .column-letters .corner { z-index: 5; left: 0; box-shadow: 1px 1px 0 #404040; }
 .excel-grid th:nth-child(2), .excel-grid td:nth-child(2) { width: 96px; }
 .excel-grid th:nth-child(3), .excel-grid td:nth-child(3) { width: 150px; }
 .excel-grid th:nth-child(4), .excel-grid td:nth-child(4), .excel-grid th:nth-child(5), .excel-grid td:nth-child(5) { width: 110px; }

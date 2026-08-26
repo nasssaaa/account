@@ -213,12 +213,52 @@ test("comparison export contains matched and one-sided List details", () => {
     comparisons,
     generatedAt: new Date("2026-08-26T08:00:00Z"),
   });
-  assert.deepEqual(exported.listRows, [
-    { 字段名: "明细", 匹配状态: "两表匹配", 当前单元格: "A1", 当前值: 88.04, 对比单元格: "H9", 对比值: 88.04 },
-    { 字段名: "明细", 匹配状态: "仅当前表", 当前单元格: "A2", 当前值: 100, 对比单元格: "", 对比值: "" },
-    { 字段名: "明细", 匹配状态: "仅对比表", 当前单元格: "", 当前值: "", 对比单元格: "H10", 对比值: 200 },
+  assert.equal(exported.listSheets.length, 1);
+  assert.equal(exported.listSheets[0].fieldName, "明细");
+  assert.equal(exported.listSheets[0].sheetName, "明细");
+  assert.deepEqual(exported.listSheets[0].rows, [
+    { 匹配状态: "仅当前表", 当前单元格: "A2", 当前值: 100, 对比单元格: "", 对比值: "" },
+    { 匹配状态: "仅对比表", 当前单元格: "", 当前值: "", 对比单元格: "H10", 对比值: 200 },
+    { 匹配状态: "两表匹配", 当前单元格: "A1", 当前值: 88.04, 对比单元格: "H9", 对比值: 88.04 },
   ]);
   assert.equal(exported.fieldRows[0].当前表独有, 1);
   assert.equal(exported.fieldRows[0].对比表独有, 1);
   assert.ok(exported.overviewRows.some(([label, value]) => label === "List 容许误差" && value === "±1"));
+});
+
+test("comparison export gives each List field a unique Excel-safe worksheet", () => {
+  const longName = "这是一个长度超过三十一字符的List字段名称用于测试工作表截断";
+  const fields: FieldDefinition[] = [
+    { id: "first", name: longName, type: "list", formula: "A1" },
+    { id: "second", name: `${longName}二`, type: "list", formula: "B1" },
+    numberField,
+  ];
+  const comparisons = compareFieldResults(
+    fields,
+    new Map([
+      ["first", list("first", ["A1"], [1])],
+      ["second", list("second", ["B1"], [2])],
+      ["number", number(3)],
+    ]),
+    new Map([
+      ["first", list("first", ["C1"], [1])],
+      ["second", list("second", ["D1"], [2])],
+      ["number", number(3)],
+    ]),
+  );
+  const exported = buildComparisonExportData({
+    currentWorkbookName: "当前.xlsx",
+    currentSheetName: "Sheet1",
+    currentFieldSetName: "当前字段集",
+    comparisonWorkbookName: "对比.xlsx",
+    comparisonSheetName: "Sheet1",
+    comparisonFieldSetName: "对比字段集",
+    listDecimalPlaces: 2,
+    listTolerance: 1,
+    fields,
+    comparisons,
+  });
+  assert.equal(exported.listSheets.length, 2);
+  assert.ok(exported.listSheets.every((sheet) => sheet.sheetName.length <= 31));
+  assert.notEqual(exported.listSheets[0].sheetName, exported.listSheets[1].sheetName);
 });

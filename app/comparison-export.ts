@@ -18,10 +18,16 @@ export interface ComparisonExportInput {
 export interface ComparisonExportData {
   overviewRows: Array<[string, string | number]>;
   fieldRows: Array<Record<string, string | number>>;
-  listRows: Array<Record<string, string | number>>;
+  listSheets: Array<{
+    fieldId: string;
+    fieldName: string;
+    sheetName: string;
+    rows: Array<Record<string, string | number>>;
+  }>;
 }
 
-const listHeaders = ["字段名", "匹配状态", "当前单元格", "当前值", "对比单元格", "对比值"];
+const listHeaders = ["匹配状态", "当前单元格", "当前值", "对比单元格", "对比值"];
+const reservedSheetNames = new Set(["对比概览", "字段结果"]);
 
 function statusText(comparison: FieldComparison | undefined): string {
   if (!comparison || comparison.status === "error") return "无法比较";
@@ -40,6 +46,23 @@ function resultValue(comparison: FieldComparison | undefined, side: "primary" | 
   if (result?.value?.kind === "list") return result.value.values.length;
   if (result?.value?.kind === "number") return result.value.value ?? "";
   return "";
+}
+
+function uniqueListSheetName(fieldName: string, usedNames: Set<string>): string {
+  const base = fieldName.replace(/[\\/?*[\]:]/g, "_").trim() || "List字段";
+  let suffix = "";
+  let index = 1;
+  while (true) {
+    const maximumBaseLength = 31 - suffix.length;
+    const candidate = `${base.slice(0, maximumBaseLength)}${suffix}`;
+    const normalized = candidate.toLocaleLowerCase();
+    if (!usedNames.has(normalized)) {
+      usedNames.add(normalized);
+      return candidate;
+    }
+    index += 1;
+    suffix = ` (${index})`;
+  }
 }
 
 export function buildComparisonExportData(input: ComparisonExportInput): ComparisonExportData {
@@ -86,42 +109,58 @@ export function buildComparisonExportData(input: ComparisonExportInput): Compari
     };
   });
 
-  const listRows: ComparisonExportData["listRows"] = [];
+  const usedSheetNames = new Set(Array.from(reservedSheetNames, (name) => name.toLocaleLowerCase()));
+  const listSheets: ComparisonExportData["listSheets"] = [];
   for (const field of input.fields) {
     const comparison = input.comparisons.get(field.id);
-    if (!comparison || comparison.fieldType !== "list") continue;
-    for (const match of comparison.listMatches) {
-      listRows.push({
-        字段名: field.name,
-        匹配状态: "两表匹配",
-        当前单元格: match.primary.address,
-        当前值: exportCellValue(match.primary.value),
-        对比单元格: match.comparison.address,
-        对比值: exportCellValue(match.comparison.value),
-      });
-    }
-    for (const item of comparison.primaryOnly) {
-      listRows.push({
-        字段名: field.name,
-        匹配状态: "仅当前表",
-        当前单元格: item.address,
-        当前值: exportCellValue(item.value),
+    if (field.type !== "list") continue;
+    const rows: Array<Record<string, string | number>> = [];
+    if (!comparison || comparison.fieldType !== "list" || comparison.status === "error") {
+      rows.push({
+        匹配状态: "无法比较",
+        当前单元格: "",
+        当前值: comparison?.error ?? "缺少对比结果",
         对比单元格: "",
         对比值: "",
       });
+    } else {
+      // One-sided differences are intentionally exported first so reconciliation starts at the top.
+      for (const item of comparison.primaryOnly) {
+        rows.push({
+          匹配状态: "仅当前表",
+          当前单元格: item.address,
+          当前值: exportCellValue(item.value),
+          对比单元格: "",
+          对比值: "",
+        });
+      }
+      for (const item of comparison.comparisonOnly) {
+        rows.push({
+          匹配状态: "仅对比表",
+          当前单元格: "",
+          当前值: "",
+          对比单元格: item.address,
+          对比值: exportCellValue(item.value),
+        });
+      }
+      for (const match of comparison.listMatches) {
+        rows.push({
+          匹配状态: "两表匹配",
+          当前单元格: match.primary.address,
+          当前值: exportCellValue(match.primary.value),
+          对比单元格: match.comparison.address,
+          对比值: exportCellValue(match.comparison.value),
+        });
+      }
     }
-    for (const item of comparison.comparisonOnly) {
-      listRows.push({
-        字段名: field.name,
-        匹配状态: "仅对比表",
-        当前单元格: "",
-        当前值: "",
-        对比单元格: item.address,
-        对比值: exportCellValue(item.value),
-      });
-    }
+    listSheets.push({
+      fieldId: field.id,
+      fieldName: field.name,
+      sheetName: uniqueListSheetName(field.name, usedSheetNames),
+      rows,
+    });
   }
-  return { overviewRows, fieldRows, listRows };
+  return { overviewRows, fieldRows, listSheets };
 }
 
 function safeFilenamePart(value: string): string {
@@ -141,18 +180,21 @@ export async function downloadComparisonExcel(input: ComparisonExportInput): Pro
   const workbook = XLSX.utils.book_new();
   const overviewSheet = XLSX.utils.aoa_to_sheet([["项目", "内容"], ...data.overviewRows]);
   const fieldSheet = XLSX.utils.json_to_sheet(data.fieldRows);
-  const listSheet = XLSX.utils.json_to_sheet(data.listRows, { header: listHeaders });
   overviewSheet["!cols"] = [{ wch: 18 }, { wch: 42 }];
   fieldSheet["!cols"] = [
     { wch: 22 }, { wch: 10 }, { wch: 12 }, { wch: 16 }, { wch: 16 },
     { wch: 16 }, { wch: 14 }, { wch: 14 }, { wch: 40 },
   ];
-  listSheet["!cols"] = [
-    { wch: 22 }, { wch: 14 }, { wch: 14 }, { wch: 18 }, { wch: 14 }, { wch: 18 },
-  ];
   XLSX.utils.book_append_sheet(workbook, overviewSheet, "对比概览");
   XLSX.utils.book_append_sheet(workbook, fieldSheet, "字段结果");
-  XLSX.utils.book_append_sheet(workbook, listSheet, "List明细");
+  for (const listData of data.listSheets) {
+    const listSheet = XLSX.utils.json_to_sheet(listData.rows, { header: listHeaders });
+    listSheet["!cols"] = [
+      { wch: 14 }, { wch: 14 }, { wch: 18 }, { wch: 14 }, { wch: 18 },
+    ];
+    if (listData.rows.length > 0) listSheet["!autofilter"] = { ref: `A1:E${listData.rows.length + 1}` };
+    XLSX.utils.book_append_sheet(workbook, listSheet, listData.sheetName);
+  }
   const currentName = safeFilenamePart(input.currentWorkbookName.replace(/\.xlsx?$/i, ""));
   const comparisonName = safeFilenamePart(input.comparisonWorkbookName.replace(/\.xlsx?$/i, ""));
   const filename = `${currentName}-对比-${comparisonName}-${timestampForFilename(generatedAt)}.xlsx`;

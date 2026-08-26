@@ -4,6 +4,7 @@ export type FieldComparisonStatus = "equal" | "different" | "error";
 
 export interface FieldComparisonOptions {
   listDecimalPlaces?: number;
+  comparisonFields?: readonly FieldDefinition[];
 }
 
 export interface ListDifferenceItem {
@@ -26,6 +27,10 @@ export interface FieldComparison {
 }
 
 const defaultListComparisonDecimalPlaces = 2;
+
+function comparableFieldKey(field: Pick<FieldDefinition, "name" | "type">): string {
+  return `${field.type}:${field.name.trim().normalize("NFKC").toLocaleLowerCase("zh-CN")}`;
+}
 
 function normalizedDecimalPlaces(value: number | undefined): number {
   if (value === undefined || !Number.isFinite(value)) return defaultListComparisonDecimalPlaces;
@@ -146,9 +151,22 @@ export function compareFieldResults(
 ): Map<string, FieldComparison> {
   const comparisons = new Map<string, FieldComparison>();
   const listDecimalPlaces = normalizedDecimalPlaces(options.listDecimalPlaces);
+  const comparisonFieldsByKey = options.comparisonFields
+    ? new Map(options.comparisonFields.map((field) => [comparableFieldKey(field), field]))
+    : null;
   for (const field of fields) {
     const primaryResult = primaryResults.get(field.id);
-    const comparisonResult = comparisonResults.get(field.id);
+    const comparisonField = comparisonFieldsByKey?.get(comparableFieldKey(field));
+    const comparisonResult = comparisonResults.get(comparisonField?.id ?? field.id);
+    if (comparisonFieldsByKey && !comparisonField) {
+      comparisons.set(field.id, errorComparison(
+        field,
+        primaryResult,
+        undefined,
+        `对比字段集中缺少同名 ${field.type === "list" ? "List" : "Number"} 字段：${field.name}`,
+      ));
+      continue;
+    }
     const calculationError = primaryResult?.error || comparisonResult?.error;
     if (!primaryResult || !comparisonResult || calculationError) {
       comparisons.set(field.id, errorComparison(

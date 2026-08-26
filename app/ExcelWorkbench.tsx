@@ -321,8 +321,12 @@ export default function ExcelWorkbench() {
   const boundSheetStillExists = Boolean(currentWorkbookBinding && workbook.sheets.some((sheet) => sheet.id === currentWorkbookBinding.sheetId));
   const resolvedComparisonWorkbook = comparisonWorkbookId === workbook.id ? workbook : comparisonWorkbook;
   const comparisonSheet = resolvedComparisonWorkbook?.sheets.find((sheet) => sheet.id === comparisonSheetId) ?? resolvedComparisonWorkbook?.sheets[0];
+  const comparisonWorkbookBinding = workbookBindings.find((binding) => binding.workbookId === resolvedComparisonWorkbook?.id);
+  const comparisonFieldSet = resolvedComparisonWorkbook?.id === workbook.id
+    ? activeFieldSet
+    : fieldSets.find((fieldSet) => fieldSet.id === comparisonWorkbookBinding?.fieldSetId);
   const comparisonIsSameTable = resolvedComparisonWorkbook?.id === workbook.id && comparisonSheet?.id === boundSheet.id;
-  const comparisonActive = Boolean(activeFieldSet && comparisonSheet && !comparisonIsSameTable);
+  const comparisonActive = Boolean(activeFieldSet && comparisonFieldSet && comparisonSheet && !comparisonIsSameTable);
 
   useEffect(() => {
     if (!workbookBindingsLoaded) return;
@@ -348,16 +352,19 @@ export default function ExcelWorkbench() {
     [activeFieldSet, boundSheet],
   );
   const comparisonResults = useMemo<Map<string, FieldResult>>(
-    () => activeFieldSet && comparisonSheet && !comparisonIsSameTable
-      ? evaluateFieldSet(activeFieldSet.fields, comparisonSheet)
+    () => comparisonFieldSet && comparisonSheet && !comparisonIsSameTable
+      ? evaluateFieldSet(comparisonFieldSet.fields, comparisonSheet)
       : new Map<string, FieldResult>(),
-    [activeFieldSet, comparisonIsSameTable, comparisonSheet],
+    [comparisonFieldSet, comparisonIsSameTable, comparisonSheet],
   );
   const fieldComparisons = useMemo(
-    () => comparisonActive && activeFieldSet
-      ? compareFieldResults(activeFieldSet.fields, results, comparisonResults, { listDecimalPlaces: comparisonDecimalPlaces })
+    () => comparisonActive && activeFieldSet && comparisonFieldSet
+      ? compareFieldResults(activeFieldSet.fields, results, comparisonResults, {
+        listDecimalPlaces: comparisonDecimalPlaces,
+        comparisonFields: comparisonFieldSet.fields,
+      })
       : new Map<string, FieldComparison>(),
-    [activeFieldSet, comparisonActive, comparisonDecimalPlaces, comparisonResults, results],
+    [activeFieldSet, comparisonActive, comparisonDecimalPlaces, comparisonFieldSet, comparisonResults, results],
   );
   const comparisonSummary = useMemo(() => {
     let equal = 0;
@@ -1197,6 +1204,7 @@ export default function ExcelWorkbench() {
             <label title="List 中的数值先按所选小数位四舍五入，再进行元素匹配"><span>匹配精度</span><select value={comparisonDecimalPlaces} onChange={(event) => setComparisonDecimalPlaces(Number(event.target.value))} aria-label="选择 List 四舍五入匹配精度">{Array.from({ length: 9 }, (_, places) => <option key={places} value={places}>{places === 0 ? "整数" : `${places} 位小数`}</option>)}</select></label>
             {loadingComparisonWorkbookId && <div className="comparison-loading">正在按需加载对比工作簿…</div>}
             {resolvedComparisonWorkbook && comparisonIsSameTable && <div className="comparison-warning"><AlertCircle size={12} /> 请选择与当前目标表不同的工作表</div>}
+            {resolvedComparisonWorkbook && resolvedComparisonWorkbook.id !== workbook.id && !comparisonFieldSet && <div className="comparison-warning"><AlertCircle size={12} /> 对比工作簿尚未绑定字段集</div>}
             {comparisonActive && <div className="comparison-summary"><span><i className="equal" />{comparisonSummary.equal} 一致</span><span><i className="different" />{comparisonSummary.different} 差异</span>{comparisonSummary.error > 0 && <span><i className="error" />{comparisonSummary.error} 无法比较</span>}</div>}
           </section>
           <div className="field-list">

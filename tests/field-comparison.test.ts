@@ -59,6 +59,30 @@ test("List comparison accepts integer precision and clamps unsupported precision
   assert.equal(compareFieldResults([listField], primary, comparison, { listDecimalPlaces: 99 }).get("list")?.status, "different");
 });
 
+test("comparison evaluates corresponding fields from a different field set by normalized name and type", () => {
+  const comparisonField: FieldDefinition = { id: "other-gold", name: "ＧＯＬＤ", type: "list", formula: "H1:H2" };
+  const primaryField: FieldDefinition = { id: "gold", name: "gold", type: "list", formula: "F1:F2" };
+  const result = compareFieldResults(
+    [primaryField],
+    new Map([["gold", list("gold", ["F2"], [88.04])]]),
+    new Map([["other-gold", list("other-gold", ["H9"], [88.04])]]),
+    { listDecimalPlaces: 0, comparisonFields: [comparisonField] },
+  ).get("gold");
+  assert.equal(result?.status, "equal");
+  assert.deepEqual(result?.primaryMatched, [{ address: "F2", value: 88.04 }]);
+});
+
+test("comparison reports a missing same-name field instead of evaluating the wrong formula", () => {
+  const result = compareFieldResults(
+    [listField],
+    new Map([["list", list("list", ["A1"], [88.04])]]),
+    new Map([["other", list("other", ["H9"], [88.04])]]),
+    { comparisonFields: [{ id: "other", name: "其他", type: "list", formula: "H9" }] },
+  ).get("list");
+  assert.equal(result?.status, "error");
+  assert.match(result?.error ?? "", /缺少同名 List 字段/);
+});
+
 test("List comparison reports unmatched duplicate values and their source cells", () => {
   const result = compareFieldResults(
     [listField],

@@ -31,6 +31,7 @@ import {
 import { columnToIndex, evaluateFieldSet, indexToColumn } from "./formula-engine";
 import { isFormulaPageToggleShortcut } from "./formula-editor-shortcuts";
 import FormulaEditor, { type FormulaEditorHandle } from "./FormulaEditor";
+import { defaultFormulaEditorZoom, normalizeFormulaEditorZoom } from "./formula-editor-zoom";
 import FormulaWiki from "./FormulaWiki";
 import { createIntrinsicFields, ensureIntrinsicFields, isIntrinsicField } from "./intrinsic-fields";
 import {
@@ -46,7 +47,7 @@ interface FieldDialogState { mode: "create" | "edit"; fieldId?: string; intrinsi
 interface DraftFormulaPreview { formula: string; result?: FieldResult; error?: string; diagnostics: FormulaEditorDiagnostic[]; }
 type ExplorerMode = "workbook" | "fieldsets" | "formulas";
 type ActionMenu = "app" | "workbook";
-interface ViewPreferences { clickEffects: boolean; compactGrid: boolean; fillBlankGrid: boolean; zoomPercent: number; }
+interface ViewPreferences { clickEffects: boolean; compactGrid: boolean; fillBlankGrid: boolean; zoomPercent: number; formulaEditorZoomPercent: number; }
 type CursorMode = "default" | "action" | "cell" | "text";
 type ContextTarget =
   | { kind: "workspace" }
@@ -55,7 +56,7 @@ type ContextTarget =
 interface ContextMenuState { x: number; y: number; target: ContextTarget; }
 interface ClickPulse { id: number; x: number; y: number; button: "left" | "right"; }
 const emptyDraft: FieldDraft = { name: "", type: "list", formula: "", remark: "" };
-const defaultViewPreferences: ViewPreferences = { clickEffects: true, compactGrid: false, fillBlankGrid: true, zoomPercent: defaultUiZoom };
+const defaultViewPreferences: ViewPreferences = { clickEffects: true, compactGrid: false, fillBlankGrid: true, zoomPercent: defaultUiZoom, formulaEditorZoomPercent: defaultFormulaEditorZoom };
 
 function makeId(prefix: string): string { return `${prefix}-${crypto.randomUUID()}`; }
 function currentTimestamp(): number { return Date.now(); }
@@ -196,6 +197,7 @@ export default function ExcelWorkbench() {
           ...defaultViewPreferences,
           ...saved,
           zoomPercent: normalizeUiZoom(saved.zoomPercent),
+          formulaEditorZoomPercent: normalizeFormulaEditorZoom(saved.formulaEditorZoomPercent),
         });
       })
       .catch(() => { /* File storage errors are reported by the main data loaders. */ });
@@ -1527,8 +1529,10 @@ export default function ExcelWorkbench() {
                 columns={formulaColumns}
                 diagnostics={draftFormulaPreview?.diagnostics ?? []}
                 completionUsage={formulaCompletionUsage}
+                zoomPercent={viewPreferences.formulaEditorZoomPercent}
                 onChange={(formula) => setDraft((current) => ({ ...current, formula }))}
                 onSave={() => { if (canSubmitDraft) void submitField(); }}
+                onZoomChange={(zoomPercent) => updateViewPreference("formulaEditorZoomPercent", zoomPercent)}
                 onContextHelpChange={setFormulaContextHelp}
               />
             </div>

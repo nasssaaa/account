@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from "react";
 import type { editor as MonacoEditor, languages as MonacoLanguages } from "monaco-editor";
 import type { FieldType } from "./domain";
 import {
@@ -9,6 +9,10 @@ import {
   type FormulaCompletionKind, type FormulaCompletionUsage,
 } from "./formula-completion-ranking";
 import { formulaValueSyncAction } from "./formula-editor-sync";
+import {
+  defaultFormulaEditorZoom, formulaEditorDimensions, formulaEditorZoomShortcutAction, maximumFormulaEditorZoom,
+  minimumFormulaEditorZoom, nextFormulaEditorZoom,
+} from "./formula-editor-zoom";
 import {
   FORMULA_CONDITIONS, FORMULA_CONDITION_OPERATORS, FORMULA_FUNCTIONS, FORMULA_LIST_METHODS, formulaHelpForName,
   type FormulaEditorDiagnostic, type FormulaHelp,
@@ -29,8 +33,10 @@ interface FormulaEditorProps {
   columns: string[];
   diagnostics: FormulaEditorDiagnostic[];
   completionUsage: FormulaCompletionUsage;
+  zoomPercent: number;
   onChange: (value: string) => void;
   onSave: () => void;
+  onZoomChange: (zoomPercent: number) => void;
   onContextHelpChange: (help: FormulaHelp | null) => void;
 }
 
@@ -115,6 +121,7 @@ function activeFormulaCall(prefix: string): ActiveFormulaCall | null {
 }
 
 const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(function FormulaEditor(props, forwardedRef) {
+  const shellRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<MonacoEditor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<MonacoApi | null>(null);
@@ -123,6 +130,21 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
   const focusWhenReadyRef = useRef(false);
   const pendingFindActionRef = useRef<"find" | "replace" | null>(null);
   const latestRef = useRef(props);
+
+  const changeZoom = useCallback((direction: -1 | 1) => {
+    const current = latestRef.current;
+    const zoomPercent = nextFormulaEditorZoom(current.zoomPercent, direction);
+    if (zoomPercent === current.zoomPercent) return;
+    latestRef.current = { ...current, zoomPercent };
+    current.onZoomChange(zoomPercent);
+  }, []);
+
+  const resetZoom = useCallback(() => {
+    const current = latestRef.current;
+    if (current.zoomPercent === defaultFormulaEditorZoom) return;
+    latestRef.current = { ...current, zoomPercent: defaultFormulaEditorZoom };
+    current.onZoomChange(defaultFormulaEditorZoom);
+  }, []);
 
   useImperativeHandle(forwardedRef, () => ({
     focus() {
@@ -148,6 +170,19 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
   useEffect(() => {
     latestRef.current = props;
   }, [props]);
+
+  useEffect(() => {
+    const shell = shellRef.current;
+    if (!shell) return;
+    const handleWheel = (event: WheelEvent) => {
+      if ((!event.ctrlKey && !event.metaKey) || event.deltaY === 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      changeZoom(event.deltaY < 0 ? 1 : -1);
+    };
+    shell.addEventListener("wheel", handleWheel, { capture: true, passive: false });
+    return () => shell.removeEventListener("wheel", handleWheel, { capture: true });
+  }, [changeZoom]);
 
   useEffect(() => {
     let cancelled = false;
@@ -548,13 +583,14 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
         },
       }));
 
+      const initialDimensions = formulaEditorDimensions(latestRef.current.zoomPercent);
       const editor = monaco.editor.create(container, {
         value: latestRef.current.value,
         language: "excel-formula",
         theme: "excel-formula-dark",
         fontFamily: "var(--font-geist-mono), Consolas, monospace",
-        fontSize: 13,
-        lineHeight: 22,
+        fontSize: initialDimensions.fontSize,
+        lineHeight: initialDimensions.lineHeight,
         lineNumbers: "on",
         lineNumbersMinChars: 2,
         minimap: { enabled: false },
@@ -714,7 +750,32 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
     }));
   }, [props.diagnostics]);
 
-  return <div className="monaco-formula-shell"><div ref={containerRef} className="monaco-formula-editor" /><div className="formula-editor-status"><span>Enter / Tab 接受补全</span><span>根据已保存公式学习</span><span>Ctrl+Space 主动提示</span><span>Ctrl+F / Ctrl+H 查找替换</span><span>Ctrl+S 保存</span></div></div>;
+  useEffect(() => {
+    editorRef.current?.updateOptions(formulaEditorDimensions(props.zoomPercent));
+  }, [props.zoomPercent]);
+
+  return <div
+    ref={shellRef}
+    className="monaco-formula-shell"
+    onKeyDownCapture={(event) => {
+      const action = formulaEditorZoomShortcutAction(event);
+      if (action === 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (action === "reset") resetZoom();
+      else changeZoom(action);
+    }}
+  >
+    <div ref={containerRef} className="monaco-formula-editor" />
+    <div className="formula-editor-status">
+      <div className="formula-editor-shortcuts"><span>Enter / Tab 接受补全</span><span>根据已保存公式学习</span><span>Ctrl+Space 主动提示</span><span>Ctrl+F / Ctrl+H 查找替换</span><span>Ctrl+S 保存</span></div>
+      <div className="formula-editor-zoom" role="group" aria-label="公式编辑器缩放">
+        <button type="button" title="缩小代码（Ctrl+-）" aria-label="缩小公式代码" disabled={props.zoomPercent <= minimumFormulaEditorZoom} onClick={() => changeZoom(-1)}>−</button>
+        <button type="button" className="formula-editor-zoom-value" title="恢复 100%（Ctrl+0）" aria-label={`当前公式代码缩放 ${props.zoomPercent}%，点击恢复 100%`} onClick={resetZoom}>{props.zoomPercent}%</button>
+        <button type="button" title="放大代码（Ctrl++）" aria-label="放大公式代码" disabled={props.zoomPercent >= maximumFormulaEditorZoom} onClick={() => changeZoom(1)}>＋</button>
+      </div>
+    </div>
+  </div>;
 });
 
 export default FormulaEditor;

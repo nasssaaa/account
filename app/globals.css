@@ -463,7 +463,13 @@ button { color: inherit; font: inherit; }
 .monaco-formula-editor .monaco-scrollable-element > .scrollbar > .slider { border-radius: 999px; background: var(--scroll-thumb) !important; }
 .monaco-formula-editor .monaco-scrollable-element > .scrollbar > .slider:hover { background: var(--scroll-thumb-hover) !important; }
 .monaco-formula-editor .monaco-scrollable-element > .scrollbar > .slider.active { background: var(--scroll-thumb-active) !important; }
-.formula-editor-status { padding: 0 9px; display: flex; align-items: center; justify-content: flex-end; gap: 14px; border-top: 1px solid #303030; color: #666; font: 8px var(--font-geist-mono); }
+.formula-editor-status { min-width: 0; padding: 0 5px 0 9px; display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid #303030; color: #666; font: 8px var(--font-geist-mono); }
+.formula-editor-shortcuts { min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 14px; overflow: hidden; white-space: nowrap; }
+.formula-editor-zoom { flex: none; height: 20px; display: grid; grid-template-columns: 22px 42px 22px; align-items: center; overflow: hidden; border: 1px solid #3a3a3a; border-radius: 4px; background: #191919; }
+.formula-editor-zoom button { height: 100%; padding: 0; border: 0; background: transparent; color: #8c8c8c; font: 10px var(--font-geist-mono); }
+.formula-editor-zoom button:hover:not(:disabled) { background: #303030; color: #eee; }
+.formula-editor-zoom button:disabled { color: #444; }
+.formula-editor-zoom .formula-editor-zoom-value { border-right: 1px solid #333; border-left: 1px solid #333; color: #b8b8b8; font-size: 8px; }
 .formula-help-panel { min-width: 0; padding: 11px; display: flex; flex-direction: column; gap: 8px; border-left: 1px solid #3b3b3b; background: #202021; overflow: auto; }
 .formula-help-title { padding-bottom: 8px; display: flex; align-items: center; gap: 6px; border-bottom: 1px solid #353535; color: #999; font-size: 9px; letter-spacing: .06em; text-transform: uppercase; }
 .formula-help-panel > code { padding: 8px; border-radius: 4px; background: #181819; color: #dcdcaa; font: 10px/1.45 var(--font-geist-mono); overflow-wrap: anywhere; }

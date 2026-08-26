@@ -819,6 +819,72 @@ button { color: inherit; font: inherit; }
 .user-table-wrap thead th { position: sticky; z-index: 2; top: 0; background: #1b242a; color: #74838c; text-align: center; }
 .user-table-wrap th:first-child { position: sticky; z-index: 3; left: 0; min-width: 42px; width: 42px; background: #192127; color: #5e6b73; text-align: center; }
 .user-table-wrap td.numeric { color: #a8d7bd; text-align: right; }
+.user-comparison-layout { width: 100%; grid-template-columns: 330px minmax(0, 1fr); }
+.user-comparison-sides { margin-top: 22px; display: grid; gap: 10px; }
+.user-compare-side { padding: 11px; display: grid; gap: 9px; border: 1px solid #334047; border-radius: 8px; background: rgba(22,30,35,.82); }
+.user-compare-side.primary { border-color: rgba(69,169,230,.34); }
+.user-compare-side.comparison { border-color: rgba(218,151,77,.34); }
+.user-compare-side > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.user-compare-side > header > span { color: #e0e8ec; font-size: 11px; font-weight: 620; }
+.user-compare-side.primary > header > span { color: #7fc7ee; }
+.user-compare-side.comparison > header > span { color: #e5ad73; }
+.user-compare-side > header small { display: flex; align-items: center; gap: 4px; color: #70bd98; font-size: 8px; }
+.user-compare-side label, .user-compare-settings label { display: grid; gap: 5px; }
+.user-compare-side label > span { display: flex; align-items: center; gap: 5px; color: #72818a; font-size: 8px; }
+.user-compare-side select, .user-compare-settings select, .user-compare-settings input { width: 100%; height: 32px; padding: 0 27px 0 8px; border: 1px solid #303d45; border-radius: 5px; background: #161e23; color: #d5dfe3; font-size: 9px; }
+.user-compare-side select:disabled { color: #59656c; opacity: .7; }
+.user-compare-settings { margin-top: 18px; padding-top: 16px; display: grid; gap: 10px; border-top: 1px solid rgba(255,255,255,.07); }
+.user-compare-settings label > span { color: #77858e; font-size: 8px; }
+.user-compare-settings input { padding-right: 8px; }
+.user-compare-settings > small { color: #59676f; font-size: 8px; line-height: 1.55; }
+.user-comparison-report { min-width: 0; }
+.user-comparison-report .user-report-header > div:first-child { min-width: 0; }
+.user-comparison-report .user-report-header h2 { max-width: min(850px, 62vw); display: flex; align-items: center; gap: 9px; }
+.user-comparison-report .user-report-header h2 span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-comparison-report .user-report-header h2 svg { flex: none; color: #62727b; }
+.user-comparison-summary { margin-top: 20px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.user-comparison-summary article { min-height: 82px; padding: 12px 14px; display: grid; grid-template-columns: 1fr auto; align-content: center; gap: 5px 10px; border: 1px solid #324048; border-radius: 8px; background: #161f24; }
+.user-comparison-summary span { color: #87969e; font-size: 9px; }
+.user-comparison-summary strong { grid-row: 1 / 3; grid-column: 2; align-self: center; color: #edf4f6; font: 500 27px var(--font-geist-sans); }
+.user-comparison-summary small { color: #59666d; font-size: 8px; }
+.user-comparison-summary article.different { border-color: #623d37; background: #241c1b; }
+.user-comparison-summary article.different strong { color: #f0a092; }
+.user-comparison-summary article.error { border-color: #554431; background: #211e18; }
+.user-comparison-summary article.error strong { color: #d7b277; }
+.user-comparison-summary article.equal { border-color: #305443; background: #17231e; }
+.user-comparison-summary article.equal strong { color: #78cea4; }
+.user-compare-field-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.user-comparison-card { min-width: 0; min-height: 132px; padding: 12px 13px; display: grid; align-content: start; gap: 11px; border: 1px solid #344149; border-radius: 8px; background: rgba(21,29,34,.92); }
+.user-comparison-card.different { border-color: #673e38; background: linear-gradient(145deg, rgba(48,29,27,.96), rgba(27,24,24,.96)); }
+.user-comparison-card.error { border-color: #5a4832; }
+.user-comparison-card.equal { border-color: #2f5141; }
+.user-comparison-card > header { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.user-comparison-card > header > div { min-width: 0; display: flex; align-items: center; gap: 6px; }
+.user-comparison-card > header strong { min-width: 0; overflow: hidden; color: #dce5e9; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.user-comparison-card > header small { color: #66757d; font: 8px var(--font-geist-mono); }
+.user-comparison-card > header em { flex: none; padding: 3px 6px; border-radius: 4px; background: #273139; color: #9ca9af; font-size: 8px; font-style: normal; }
+.user-comparison-card.different > header em { background: #542e2a; color: #f0a092; }
+.user-comparison-card.equal > header em { background: #203b2f; color: #7bd0a7; }
+.user-comparison-card.error > header em { background: #493821; color: #ddb981; }
+.user-comparison-card > p { margin: 3px 0 0; display: flex; align-items: flex-start; gap: 6px; color: #d9a071; font-size: 9px; line-height: 1.5; }
+.user-comparison-values { display: grid; grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1fr); align-items: center; gap: 8px; }
+.user-comparison-values > span { min-width: 0; padding: 8px 9px; display: grid; gap: 4px; border-radius: 5px; background: rgba(8,13,16,.45); }
+.user-comparison-values small { color: #687780; font-size: 8px; }
+.user-comparison-values strong { overflow: hidden; color: #e8f1f4; font: 500 16px var(--font-geist-sans); text-overflow: ellipsis; white-space: nowrap; }
+.user-comparison-values > svg { color: #526169; }
+.user-comparison-card > footer { display: flex; flex-wrap: wrap; gap: 5px 10px; color: #64737b; font-size: 8px; }
+.user-comparison-card > footer strong { color: #dbe5e9; }
+.user-comparison-card > footer span.has-difference { color: #e19384; }
+.user-preview-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.user-preview-card { min-width: 0; overflow: hidden; border: 1px solid var(--user-line); border-radius: 9px; background: #11171b; }
+.user-preview-card > header { height: 48px; padding: 0 11px; display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; gap: 2px 8px; border-bottom: 1px solid var(--user-line); background: #182127; }
+.user-preview-card > header span { grid-row: 1 / 3; align-self: center; padding: 3px 5px; border-radius: 4px; background: #21323c; color: #8ec7e8; font-size: 8px; }
+.user-preview-card:nth-child(2) > header span { background: #382b20; color: #dfaa76; }
+.user-preview-card > header strong { overflow: hidden; color: #d5dfe3; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.user-preview-card > header small { color: #65737b; font-size: 8px; }
+.user-preview-card .user-table-wrap { max-height: 420px; border: 0; border-radius: 0; }
+.user-table-wrap td.comparison-matched { color: #d8f7e8; background: rgba(47,154,104,.28); box-shadow: inset 0 0 0 1px rgba(93,201,143,.34); }
+.user-table-wrap td.comparison-different { color: #ffd7d2; background: rgba(190,62,62,.31); box-shadow: inset 0 0 0 1px rgba(244,135,122,.45); }
 .user-empty-results { min-height: 240px; margin-top: 24px; display: grid; place-content: center; justify-items: center; gap: 7px; border: 1px dashed #35424a; border-radius: 10px; color: #64727a; text-align: center; }
 .user-empty-results strong { color: #aebac0; font-size: 11px; }
 .user-empty-results span { font-size: 9px; }
@@ -830,8 +896,10 @@ button { color: inherit; font: inherit; }
 
 @media (max-width: 980px) {
   .user-layout { grid-template-columns: 238px minmax(0, 1fr); }
+  .user-comparison-layout { grid-template-columns: 280px minmax(0, 1fr); }
   .user-sidebar { padding-inline: 15px; }
   .user-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .user-compare-field-list, .user-preview-grid { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 720px) {
@@ -847,6 +915,8 @@ button { color: inherit; font: inherit; }
   .user-report-header { align-items: flex-start; flex-direction: column; }
   .user-report-actions { width: 100%; justify-content: space-between; }
   .user-metric-grid, .user-list-grid { grid-template-columns: 1fr; }
+  .user-comparison-summary { grid-template-columns: 1fr; }
+  .user-comparison-report .user-report-header h2 { max-width: 100%; font-size: 18px; }
   .user-metric-grid strong { font-size: 30px; }
   .user-results-heading p { display: none; }
 }

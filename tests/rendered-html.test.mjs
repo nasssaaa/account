@@ -12,16 +12,19 @@ async function render(url = "http://localhost/") {
   );
 }
 
-test("server-renders the read-only user workspace", async () => {
+test("server-renders the comparison-only user workspace", async () => {
   const response = await render();
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
   const html = await response.text();
   assert.match(html, /<title>Excel 字段解析器<\/title>/);
-  assert.match(html, /Excel 数据解析中心/);
+  assert.match(html, /Excel 表格对比/);
   assert.match(html, /用户模式/);
   assert.match(html, /销售汇总/);
+  assert.match(html, /字段对比/);
+  assert.match(html, /导出对比结果/);
   assert.doesNotMatch(html, /管理员工作台/);
+  assert.doesNotMatch(html, /关键结果|明细列表|计算报告/);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape|SkeletonPreview/);
 });
 

@@ -1,11 +1,13 @@
 "use client";
 
 import {
-  AlertCircle, CheckCircle2, Download, FileSpreadsheet, FolderOpen, Layers3,
-  LoaderCircle, RotateCcw, ShieldCheck, Sparkles, Star, Table2,
+  AlertCircle, ArrowLeftRight, CheckCircle2, Download, FileSpreadsheet, FolderOpen, Layers3,
+  LoaderCircle, RotateCcw, ShieldCheck, Sparkles, Table2,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { CellPrimitive, FieldDefinition, FieldResult, FieldSet, ParsedWorkbook } from "./domain";
+import { useEffect, useRef, useState } from "react";
+import { downloadComparisonExcel } from "./comparison-export";
+import type { FieldDefinition, FieldSet, ParsedSheet, ParsedWorkbook } from "./domain";
+import { compareFieldResults, type FieldComparison } from "./field-comparison";
 import { orderFieldsForDisplay } from "./field-order";
 import { matchFieldSetByTableName } from "./field-set-matching";
 import { loadPublicFieldSets } from "./fieldset-storage";
@@ -14,95 +16,107 @@ import { sampleWorkbook, starterFieldSet } from "./sample-data";
 import { defaultUiZoom, nextUiZoom, uiZoomScale, uiZoomShortcutDirection } from "./ui-zoom";
 import { parseExcelFile } from "./workbook-parser";
 
-interface ResultEntry {
-  field: FieldDefinition;
-  result?: FieldResult;
-}
-
-interface WorkbookSelection {
+interface SideSelection {
+  workbookId: string;
   fieldSetId: string;
   sheetId: string;
   automatic: boolean;
   source?: "workbook" | "sheet";
-  matchedName?: string;
 }
 
-function automaticSelection(workbook: ParsedWorkbook, fieldSets: readonly FieldSet[], fallbackFieldSetId: string): WorkbookSelection {
+interface ComparisonEntry {
+  field: FieldDefinition;
+  comparison?: FieldComparison;
+}
+
+interface PreviewMarks {
+  matched: Set<string>;
+  different: Set<string>;
+}
+
+function automaticSelection(workbook: ParsedWorkbook, fieldSets: readonly FieldSet[], fallbackFieldSetId: string): SideSelection {
   const match = matchFieldSetByTableName(workbook, fieldSets);
   return match ? {
+    workbookId: workbook.id,
     fieldSetId: match.fieldSet.id,
     sheetId: match.sheet.id,
     automatic: true,
     source: match.source,
-    matchedName: match.matchedName,
   } : {
+    workbookId: workbook.id,
     fieldSetId: fieldSets.some((item) => item.id === fallbackFieldSetId) ? fallbackFieldSetId : fieldSets[0]?.id ?? "",
     sheetId: workbook.sheets[0]?.id ?? "",
     automatic: false,
   };
 }
 
-function formatNumber(value: number | null): string {
-  if (value === null) return "—";
+function emptySelection(): SideSelection {
+  return { workbookId: "", fieldSetId: "", sheetId: "", automatic: false };
+}
+
+function formatNumber(value: number | null | undefined): string {
+  if (value === null || value === undefined) return "—";
   return new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 6 }).format(value);
 }
 
-function formatCell(value: CellPrimitive): string {
-  if (value === null || value === "") return "空";
-  if (value instanceof Date) return value.toLocaleDateString("zh-CN");
-  if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
-  if (typeof value === "number") return formatNumber(value);
-  return value;
+function comparisonStatusText(status: FieldComparison["status"] | undefined): string {
+  if (status === "equal") return "一致";
+  if (status === "different") return "不同";
+  return "无法比较";
 }
 
-function resultRange(result?: FieldResult): string {
-  if (result?.value?.kind !== "list" || result.value.addresses.length === 0) return "空列表";
-  const first = result.value.addresses[0];
-  const last = result.value.addresses.at(-1);
-  return first === last ? first : `${first}:${last}`;
+function comparisonStatusOrder(status: FieldComparison["status"] | undefined): number {
+  if (status === "different") return 0;
+  if (status === "error" || status === undefined) return 1;
+  return 2;
 }
 
-function exportResults(workbook: ParsedWorkbook, sheetName: string, fieldSet: FieldSet, entries: ResultEntry[]) {
-  const payload = {
-    workbook: workbook.name,
-    sheet: sheetName,
-    fieldSet: fieldSet.name,
-    generatedAt: new Date().toISOString(),
-    results: entries.map(({ field, result }) => ({
-      name: field.name,
-      remark: field.remark || undefined,
-      type: field.type,
-      value: result?.value?.kind === "number" ? result.value.value : result?.value?.kind === "list" ? result.value.values : null,
-      addresses: result?.value?.kind === "list" ? result.value.addresses : undefined,
-      error: result?.error,
-    })),
-  };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${workbook.name.replace(/\.xlsx?$/i, "")}-${fieldSet.name}-解析结果.json`;
-  link.click();
-  URL.revokeObjectURL(url);
+function buildPreviewMarks(comparisons: ReadonlyMap<string, FieldComparison>, side: "primary" | "comparison"): PreviewMarks {
+  const matched = new Set<string>();
+  const different = new Set<string>();
+  for (const comparison of comparisons.values()) {
+    if (comparison.fieldType !== "list") continue;
+    for (const match of comparison.listMatches) matched.add(side === "primary" ? match.primary.address : match.comparison.address);
+    for (const item of side === "primary" ? comparison.primaryOnly : comparison.comparisonOnly) different.add(item.address);
+  }
+  return { matched, different };
+}
+
+function WorkbookPreview({ label, workbook, sheet, marks }: { label: string; workbook: ParsedWorkbook; sheet: ParsedSheet; marks: PreviewMarks }) {
+  const columnCount = Math.min(sheet.colCount, 20);
+  const rows = sheet.cells.slice(0, 60);
+  return <section className="user-preview-card">
+    <header><span>{label}</span><strong title={workbook.name}>{workbook.name}</strong><small>{sheet.name} · {sheet.rowCount} 行 × {sheet.colCount} 列</small></header>
+    <div className="user-table-wrap"><table><thead><tr><th aria-label="行号" />{Array.from({ length: columnCount }, (_, column) => <th key={column}>{indexToColumn(column)}</th>)}</tr></thead><tbody>{rows.map((row, rowIndex) => <tr key={rowIndex}><th>{rowIndex + 1}</th>{Array.from({ length: columnCount }, (_, column) => {
+      const cell = row[column];
+      const address = `${indexToColumn(column)}${rowIndex + 1}`;
+      const stateClass = marks.different.has(address) ? "comparison-different" : marks.matched.has(address) ? "comparison-matched" : "";
+      return <td key={column} title={stateClass ? `${address}：${stateClass === "comparison-matched" ? "已匹配" : `仅${label}存在`}` : undefined} className={`${typeof cell?.value === "number" ? "numeric" : ""} ${stateClass}`}>{cell?.display ?? ""}</td>;
+    })}</tr>)}</tbody></table></div>
+  </section>;
 }
 
 export default function UserWorkbench() {
   const [workbooks, setWorkbooks] = useState<ParsedWorkbook[]>([sampleWorkbook]);
-  const [activeWorkbookId, setActiveWorkbookId] = useState(sampleWorkbook.id);
-  const [activeSheetId, setActiveSheetId] = useState(sampleWorkbook.sheets[0].id);
   const [fieldSets, setFieldSets] = useState<FieldSet[]>([starterFieldSet]);
-  const [activeFieldSetId, setActiveFieldSetId] = useState(starterFieldSet.id);
-  const [workbookSelections, setWorkbookSelections] = useState<Record<string, WorkbookSelection>>({
-    [sampleWorkbook.id]: { fieldSetId: starterFieldSet.id, sheetId: sampleWorkbook.sheets[0].id, automatic: false },
-  });
+  const [primarySelection, setPrimarySelection] = useState<SideSelection>(() => automaticSelection(sampleWorkbook, [starterFieldSet], starterFieldSet.id));
+  const [comparisonSelection, setComparisonSelection] = useState<SideSelection>(() => automaticSelection(sampleWorkbook, [starterFieldSet], starterFieldSet.id));
+  const [decimalPlaces, setDecimalPlaces] = useState(2);
+  const [toleranceInput, setToleranceInput] = useState("1");
   const [isDemo, setIsDemo] = useState(true);
   const [isImporting, setIsImporting] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
   const [importProgress, setImportProgress] = useState<{ current: number; total: number } | null>(null);
   const [notice, setNotice] = useState<{ kind: "error" | "info"; text: string } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [zoomPercent, setZoomPercent] = useState(defaultUiZoom);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const workbooksRef = useRef(workbooks);
   const interfaceScale = uiZoomScale(zoomPercent);
+
+  useEffect(() => {
+    workbooksRef.current = workbooks;
+  }, [workbooks]);
 
   useEffect(() => {
     const handleZoomShortcut = (event: KeyboardEvent) => {
@@ -121,69 +135,72 @@ export default function UserWorkbench() {
     void loadPublicFieldSets().then((loaded) => {
       if (cancelled || loaded.length === 0) return;
       setFieldSets(loaded);
-      setActiveFieldSetId((current) => loaded.some((item) => item.id === current) ? current : loaded[0].id);
+      const reconcile = (selection: SideSelection) => {
+        const workbook = workbooksRef.current.find((item) => item.id === selection.workbookId);
+        if (!workbook || loaded.some((item) => item.id === selection.fieldSetId)) return selection;
+        return automaticSelection(workbook, loaded, loaded[0].id);
+      };
+      setPrimarySelection(reconcile);
+      setComparisonSelection(reconcile);
     }).catch(() => {
       if (!cancelled) setNotice({ kind: "info", text: "暂未连接管理员规则库，当前使用内置示例字段集。" });
     });
     return () => { cancelled = true; };
   }, []);
 
-  const activeWorkbook = workbooks.find((item) => item.id === activeWorkbookId) ?? workbooks[0];
-  const activeSheet = activeWorkbook?.sheets.find((item) => item.id === activeSheetId) ?? activeWorkbook?.sheets[0];
-  const activeFieldSet = fieldSets.find((item) => item.id === activeFieldSetId) ?? fieldSets[0];
-  const results = useMemo(
-    () => activeFieldSet && activeSheet ? evaluateFieldSet(activeFieldSet.fields, activeSheet) : new Map<string, FieldResult>(),
-    [activeFieldSet, activeSheet],
-  );
-  const entries = useMemo<ResultEntry[]>(
-    () => orderFieldsForDisplay(activeFieldSet?.fields ?? []).map((field) => ({ field, result: results.get(field.id) })),
-    [activeFieldSet, results],
-  );
-  const numberEntries = entries.filter(({ field }) => field.type === "number");
-  const listEntries = entries.filter(({ field }) => field.type === "list");
-  const errorEntries = entries.filter(({ result }) => Boolean(result?.error));
-  const healthyCount = entries.length - errorEntries.length;
-  const previewColumns = activeSheet ? Math.min(activeSheet.colCount, 20) : 0;
-  const previewRows = activeSheet ? activeSheet.cells.slice(0, 60) : [];
-  const activeWorkbookSelection = activeWorkbook ? workbookSelections[activeWorkbook.id] : undefined;
+  const primaryWorkbook = workbooks.find((item) => item.id === primarySelection.workbookId);
+  const comparisonWorkbook = workbooks.find((item) => item.id === comparisonSelection.workbookId);
+  const primarySheet = primaryWorkbook?.sheets.find((item) => item.id === primarySelection.sheetId) ?? primaryWorkbook?.sheets[0];
+  const comparisonSheet = comparisonWorkbook?.sheets.find((item) => item.id === comparisonSelection.sheetId) ?? comparisonWorkbook?.sheets[0];
+  const primaryFieldSet = fieldSets.find((item) => item.id === primarySelection.fieldSetId) ?? fieldSets[0];
+  const comparisonFieldSet = fieldSets.find((item) => item.id === comparisonSelection.fieldSetId) ?? fieldSets[0];
+  const toleranceValue = Number(toleranceInput);
+  const tolerance = toleranceInput.trim() && Number.isFinite(toleranceValue) ? Math.max(0, toleranceValue) : 1;
+  const canCompare = Boolean(primaryWorkbook && comparisonWorkbook && primarySheet && comparisonSheet && primaryFieldSet && comparisonFieldSet);
 
-  const selectWorkbook = (workbook: ParsedWorkbook) => {
-    const stored = workbookSelections[workbook.id];
-    const selection = stored
-      && fieldSets.some((item) => item.id === stored.fieldSetId)
-      && workbook.sheets.some((item) => item.id === stored.sheetId)
-      ? stored
-      : automaticSelection(workbook, fieldSets, activeFieldSetId);
-    setWorkbookSelections((current) => ({ ...current, [workbook.id]: selection }));
-    setActiveWorkbookId(workbook.id);
-    setActiveSheetId(selection.sheetId);
-    setActiveFieldSetId(selection.fieldSetId);
+  const primaryResults = primaryFieldSet && primarySheet ? evaluateFieldSet(primaryFieldSet.fields, primarySheet) : new Map();
+  const comparisonResults = comparisonFieldSet && comparisonSheet ? evaluateFieldSet(comparisonFieldSet.fields, comparisonSheet) : new Map();
+  const comparisons = primaryFieldSet && comparisonFieldSet && canCompare
+    ? compareFieldResults(primaryFieldSet.fields, primaryResults, comparisonResults, {
+      comparisonFields: comparisonFieldSet.fields,
+      listDecimalPlaces: decimalPlaces,
+      listTolerance: tolerance,
+    })
+    : new Map<string, FieldComparison>();
+  const entries: ComparisonEntry[] = orderFieldsForDisplay(primaryFieldSet?.fields ?? [])
+    .map((field) => ({ field, comparison: comparisons.get(field.id) }))
+    .sort((left, right) => comparisonStatusOrder(left.comparison?.status) - comparisonStatusOrder(right.comparison?.status));
+  const summary = (() => {
+    let equal = 0;
+    let different = 0;
+    let error = 0;
+    for (const comparison of comparisons.values()) {
+      if (comparison.status === "equal") equal += 1;
+      else if (comparison.status === "different") different += 1;
+      else error += 1;
+    }
+    return { equal, different, error };
+  })();
+  const primaryMarks = buildPreviewMarks(comparisons, "primary");
+  const comparisonMarks = buildPreviewMarks(comparisons, "comparison");
+
+  const setSideSelection = (side: "primary" | "comparison", selection: SideSelection) => {
+    (side === "primary" ? setPrimarySelection : setComparisonSelection)(selection);
   };
 
-  const chooseFieldSet = (fieldSetId: string) => {
-    setActiveFieldSetId(fieldSetId);
-    if (!activeWorkbook) return;
-    setWorkbookSelections((current) => ({
-      ...current,
-      [activeWorkbook.id]: {
-        fieldSetId,
-        sheetId: activeSheet?.id ?? activeWorkbook.sheets[0]?.id ?? "",
-        automatic: false,
-      },
-    }));
+  const chooseWorkbook = (side: "primary" | "comparison", workbookId: string) => {
+    const workbook = workbooks.find((item) => item.id === workbookId);
+    setSideSelection(side, workbook ? automaticSelection(workbook, fieldSets, fieldSets[0]?.id ?? "") : emptySelection());
   };
 
-  const chooseSheet = (sheetId: string) => {
-    setActiveSheetId(sheetId);
-    if (!activeWorkbook) return;
-    setWorkbookSelections((current) => ({
-      ...current,
-      [activeWorkbook.id]: {
-        fieldSetId: activeFieldSet?.id ?? fieldSets[0]?.id ?? "",
-        sheetId,
-        automatic: false,
-      },
-    }));
+  const chooseFieldSet = (side: "primary" | "comparison", fieldSetId: string) => {
+    const current = side === "primary" ? primarySelection : comparisonSelection;
+    setSideSelection(side, { ...current, fieldSetId, automatic: false });
+  };
+
+  const chooseSheet = (side: "primary" | "comparison", sheetId: string) => {
+    const current = side === "primary" ? primarySelection : comparisonSelection;
+    setSideSelection(side, { ...current, sheetId, automatic: false });
   };
 
   const importFiles = async (files?: FileList | File[]) => {
@@ -203,26 +220,17 @@ export default function UserWorkbench() {
       setImportProgress({ current: index + 1, total: selected.length });
     }
     if (imported.length > 0) {
-      const nextSelections = { ...workbookSelections };
-      for (const importedWorkbook of imported) {
-        nextSelections[importedWorkbook.id] = automaticSelection(importedWorkbook, fieldSets, activeFieldSetId);
+      const nextWorkbooks = isDemo ? imported : [...workbooks, ...imported];
+      setWorkbooks(nextWorkbooks);
+      if (isDemo) {
+        setPrimarySelection(automaticSelection(imported[0], fieldSets, fieldSets[0]?.id ?? ""));
+        setComparisonSelection(imported[1] ? automaticSelection(imported[1], fieldSets, fieldSets[0]?.id ?? "") : emptySelection());
+      } else if (!comparisonSelection.workbookId) {
+        setComparisonSelection(automaticSelection(imported[0], fieldSets, fieldSets[0]?.id ?? ""));
       }
-      const firstSelection = nextSelections[imported[0].id];
-      setWorkbooks((current) => isDemo ? imported : [...current, ...imported]);
-      setWorkbookSelections(nextSelections);
       setIsDemo(false);
-      setActiveWorkbookId(imported[0].id);
-      setActiveSheetId(firstSelection.sheetId);
-      setActiveFieldSetId(firstSelection.fieldSetId);
-      const matchedCount = imported.filter((item) => nextSelections[item.id].automatic).length;
-      if (failures.length === 0) {
-        setNotice({
-          kind: "info",
-          text: matchedCount > 0
-            ? `已根据表名自动匹配 ${matchedCount}/${imported.length} 个工作簿的字段集。`
-            : "没有找到同名字段集，请手动选择解析规则。",
-        });
-      }
+      const matchedCount = imported.filter((workbook) => automaticSelection(workbook, fieldSets, fieldSets[0]?.id ?? "").automatic).length;
+      setNotice({ kind: "info", text: imported.length >= 2 ? `已导入 ${imported.length} 个工作簿，并自动匹配 ${matchedCount} 个字段集。` : "已导入 1 个工作簿，请再导入或选择另一份工作簿进行对比。" });
     }
     if (failures.length > 0) setNotice({ kind: "error", text: failures.join("；") });
     setIsImporting(false);
@@ -230,115 +238,128 @@ export default function UserWorkbench() {
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
+  const exportComparison = async () => {
+    if (!primaryWorkbook || !comparisonWorkbook || !primarySheet || !comparisonSheet || !primaryFieldSet || !comparisonFieldSet) return;
+    setIsExporting(true);
+    try {
+      const filename = await downloadComparisonExcel({
+        currentWorkbookName: primaryWorkbook.name,
+        currentSheetName: primarySheet.name,
+        currentSheet: primarySheet,
+        currentFieldSetName: primaryFieldSet.name,
+        comparisonWorkbookName: comparisonWorkbook.name,
+        comparisonSheetName: comparisonSheet.name,
+        comparisonSheet,
+        comparisonFieldSetName: comparisonFieldSet.name,
+        listDecimalPlaces: decimalPlaces,
+        listTolerance: tolerance,
+        fields: primaryFieldSet.fields,
+        comparisons,
+      });
+      setNotice({ kind: "info", text: `已导出 ${filename}` });
+    } catch (error) {
+      setNotice({ kind: "error", text: error instanceof Error ? error.message : "导出对比结果失败" });
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const resetDemo = () => {
+    const selection = automaticSelection(sampleWorkbook, [starterFieldSet], starterFieldSet.id);
     setWorkbooks([sampleWorkbook]);
-    setActiveWorkbookId(sampleWorkbook.id);
-    setActiveSheetId(sampleWorkbook.sheets[0].id);
-    setActiveFieldSetId(starterFieldSet.id);
-    setWorkbookSelections({
-      [sampleWorkbook.id]: { fieldSetId: starterFieldSet.id, sheetId: sampleWorkbook.sheets[0].id, automatic: false },
-    });
+    setFieldSets((current) => current.length ? current : [starterFieldSet]);
+    setPrimarySelection(selection);
+    setComparisonSelection(selection);
     setIsDemo(true);
     setNotice(null);
   };
 
-  return (
-    <main
-      className={`user-shell ${isDragging ? "is-dragging" : ""}`}
-      style={{
-        width: `${100 / interfaceScale}vw`,
-        height: `${100 / interfaceScale}vh`,
-        transform: `scale(${interfaceScale})`,
-        transformOrigin: "top left",
-      }}
-      onDragEnter={(event) => { event.preventDefault(); setIsDragging(true); }}
-      onDragOver={(event) => event.preventDefault()}
-      onDragLeave={(event) => { if (event.currentTarget === event.target) setIsDragging(false); }}
-      onDrop={(event) => { event.preventDefault(); setIsDragging(false); void importFiles(event.dataTransfer.files); }}
-    >
-      <input ref={fileInputRef} className="visually-hidden" type="file" accept=".xlsx,.xls" multiple onChange={(event) => void importFiles(event.target.files ?? undefined)} />
+  const sides = [
+    { key: "primary" as const, label: "本表", selection: primarySelection, workbook: primaryWorkbook, sheet: primarySheet, fieldSet: primaryFieldSet },
+    { key: "comparison" as const, label: "对方表", selection: comparisonSelection, workbook: comparisonWorkbook, sheet: comparisonSheet, fieldSet: comparisonFieldSet },
+  ];
 
-      <header className="user-topbar">
-        <div className="user-brand"><span><Table2 size={18} /></span><div><strong>Excel 数据解析中心</strong><small>规则驱动的工作簿计算</small></div></div>
-        <div className="user-mode"><ShieldCheck size={14} /><span>用户模式</span><small>只读</small></div>
-        <button className="user-import-primary" disabled={isImporting} onClick={() => fileInputRef.current?.click()}>
-          {isImporting ? <LoaderCircle className="spin" size={16} /> : <FolderOpen size={16} />}
-          {importProgress ? `正在读取 ${importProgress.current}/${importProgress.total}` : "导入 Excel"}
-        </button>
-      </header>
+  return <main
+    className={`user-shell ${isDragging ? "is-dragging" : ""}`}
+    style={{ width: `${100 / interfaceScale}vw`, height: `${100 / interfaceScale}vh`, transform: `scale(${interfaceScale})`, transformOrigin: "top left" }}
+    onDragEnter={(event) => { event.preventDefault(); setIsDragging(true); }}
+    onDragOver={(event) => event.preventDefault()}
+    onDragLeave={(event) => { if (event.currentTarget === event.target) setIsDragging(false); }}
+    onDrop={(event) => { event.preventDefault(); setIsDragging(false); void importFiles(event.dataTransfer.files); }}
+  >
+    <input ref={fileInputRef} className="visually-hidden" type="file" accept=".xlsx,.xls" multiple onChange={(event) => void importFiles(event.target.files ?? undefined)} />
+    <header className="user-topbar">
+      <div className="user-brand"><span><ArrowLeftRight size={18} /></span><div><strong>Excel 表格对比</strong><small>按字段规则核对两份工作簿</small></div></div>
+      <div className="user-mode"><ShieldCheck size={14} /><span>用户模式</span><small>仅对比</small></div>
+      <button className="user-import-primary" disabled={isImporting} onClick={() => fileInputRef.current?.click()}>{isImporting ? <LoaderCircle className="spin" size={16} /> : <FolderOpen size={16} />}{importProgress ? `正在读取 ${importProgress.current}/${importProgress.total}` : "导入对比文件"}</button>
+    </header>
 
-      <div className="user-layout">
-        <aside className="user-sidebar">
-          <section className="user-intro">
-            <span className="user-kicker"><Sparkles size={12} /> 自动解析</span>
-            <h1>选择数据，直接查看结果</h1>
-            <p>字段和公式已由管理员配置。你只需要导入工作簿并选择对应工作表。</p>
-          </section>
+    <div className="user-layout user-comparison-layout">
+      <aside className="user-sidebar">
+        <section className="user-intro"><span className="user-kicker"><Sparkles size={12} /> 表格对比</span><h1>选择两份表，核对差异</h1><p>字段和公式由管理员维护。用户端只负责选择文件、查看差异和导出结果。</p></section>
+        <button className="user-drop-button" disabled={isImporting} onClick={() => fileInputRef.current?.click()}><FolderOpen size={21} /><span><strong>导入工作簿</strong><small>建议一次选择两份 .xlsx / .xls</small></span></button>
 
-          <button className="user-drop-button" disabled={isImporting} onClick={() => fileInputRef.current?.click()}>
-            <FolderOpen size={21} />
-            <span><strong>导入工作簿</strong><small>支持同时选择多个 .xlsx / .xls</small></span>
-          </button>
+        <div className="user-comparison-sides">
+          {sides.map(({ key, label, selection, workbook, sheet, fieldSet }) => <section key={key} className={`user-compare-side ${key}`}>
+            <header><span>{label}</span>{selection.automatic && <small><Sparkles size={10} /> 已自动匹配</small>}</header>
+            <label><span><FileSpreadsheet size={13} /> 工作簿</span><select value={selection.workbookId} onChange={(event) => chooseWorkbook(key, event.target.value)}><option value="">请选择工作簿</option>{workbooks.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+            <label><span><Layers3 size={13} /> 字段集</span><select disabled={!workbook} value={fieldSet?.id ?? ""} onChange={(event) => chooseFieldSet(key, event.target.value)}>{fieldSets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+            <label><span><Table2 size={13} /> 工作表</span><select disabled={!workbook} value={sheet?.id ?? ""} onChange={(event) => chooseSheet(key, event.target.value)}>{workbook?.sheets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          </section>)}
+        </div>
 
-          <section className="user-control-section">
-            <div className="user-section-title"><span>工作簿</span><small>{isDemo ? "示例" : `${workbooks.length} 个`}</small></div>
-            <div className="user-workbook-list">
-              {workbooks.map((item) => <button key={item.id} className={item.id === activeWorkbook?.id ? "active" : ""} onClick={() => selectWorkbook(item)}>
-                <FileSpreadsheet size={15} /><span>{item.name}</span><small>{item.sheets.length} 表</small>
-              </button>)}
-            </div>
-          </section>
-
-          <section className="user-control-section user-selectors">
-            {activeWorkbookSelection?.automatic && <div className="user-auto-match"><Sparkles size={13} /><span>已根据{activeWorkbookSelection.source === "sheet" ? "工作表名称" : "文件名"}匹配 <strong>{activeFieldSet?.name}</strong></span></div>}
-            <label><span><Layers3 size={13} /> 解析规则</span><select value={activeFieldSet?.id ?? ""} onChange={(event) => chooseFieldSet(event.target.value)}>{fieldSets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-            <label><span><Table2 size={13} /> 工作表</span><select value={activeSheet?.id ?? ""} onChange={(event) => chooseSheet(event.target.value)}>{activeWorkbook?.sheets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-          </section>
-
-          {!isDemo && <button className="user-reset" onClick={resetDemo}><RotateCcw size={13} /> 返回示例</button>}
-        </aside>
-
-        <section className="user-report">
-          <header className="user-report-header">
-            <div><span className="user-kicker">计算报告</span><h2>{activeWorkbook?.name}</h2><p>{activeSheet?.name} · {activeFieldSet?.name}</p></div>
-            <div className="user-report-actions">
-              <span className={errorEntries.length ? "has-errors" : "healthy"}>{errorEntries.length ? <AlertCircle size={14} /> : <CheckCircle2 size={14} />}{healthyCount}/{entries.length} 个字段正常</span>
-              <button disabled={!activeWorkbook || !activeSheet || !activeFieldSet || entries.length === 0} onClick={() => activeWorkbook && activeSheet && activeFieldSet && exportResults(activeWorkbook, activeSheet.name, activeFieldSet, entries)}><Download size={14} /> 导出结果</button>
-            </div>
-          </header>
-
-          {notice && <div className={`user-notice ${notice.kind}`}><AlertCircle size={15} /><span>{notice.text}</span><button aria-label="关闭提示" onClick={() => setNotice(null)}>×</button></div>}
-
-          {entries.length === 0 ? <div className="user-empty-results"><Layers3 size={28} /><strong>当前字段集还没有可展示的字段</strong><span>请联系管理员维护解析规则。</span></div> : <>
-            {numberEntries.length > 0 && <section className="user-results-section">
-              <div className="user-results-heading"><div><span>关键结果</span><small>Number</small></div><p>根据当前工作表实时计算</p></div>
-              <div className="user-metric-grid">
-                {numberEntries.map(({ field, result }) => <article key={field.id} className={`${field.starred ? "starred" : ""} ${result?.error ? "error" : ""}`}>
-                  <header><span className="user-field-identity"><span>{field.remark || field.name}</span>{field.remark && <small>{field.name}</small>}</span>{field.starred && <Star size={14} fill="currentColor" />}</header>
-                  {result?.error ? <p><AlertCircle size={14} /> {result.error}</p> : <strong>{result?.value?.kind === "number" ? formatNumber(result.value.value) : "—"}</strong>}
-                </article>)}
-              </div>
-            </section>}
-
-            {listEntries.length > 0 && <section className="user-results-section">
-              <div className="user-results-heading"><div><span>明细列表</span><small>List</small></div><p>展示范围和部分元素预览</p></div>
-              <div className="user-list-grid">
-                {listEntries.map(({ field, result }) => <article key={field.id} className={result?.error ? "error" : ""}>
-                  <header><div><span className="user-field-identity"><span>{field.remark || field.name}</span>{field.remark && <small>{field.name}</small>}</span>{field.starred && <Star size={12} fill="currentColor" />}</div><strong>{result?.value?.kind === "list" ? `${result.value.values.length} 项` : "—"}</strong></header>
-                  {result?.error ? <p><AlertCircle size={13} /> {result.error}</p> : <><code>{resultRange(result)}</code><div>{result?.value?.kind === "list" && result.value.values.slice(0, 4).map((value, index) => <span key={`${field.id}-${index}`}>{formatCell(value)}</span>)}</div></>}
-                </article>)}
-              </div>
-            </section>}
-          </>}
-
-          {activeSheet && <section className="user-preview-section">
-            <div className="user-results-heading"><div><span>数据预览</span><small>{activeSheet.rowCount} 行 × {activeSheet.colCount} 列</small></div><p>最多预览前 60 行、20 列</p></div>
-            <div className="user-table-wrap"><table><thead><tr><th aria-label="行号" />{Array.from({ length: previewColumns }, (_, column) => <th key={column}>{indexToColumn(column)}</th>)}</tr></thead><tbody>{previewRows.map((row, rowIndex) => <tr key={rowIndex}><th>{rowIndex + 1}</th>{Array.from({ length: previewColumns }, (_, column) => <td key={column} className={typeof row[column]?.value === "number" ? "numeric" : ""}>{row[column]?.display ?? ""}</td>)}</tr>)}</tbody></table></div>
-          </section>}
+        <section className="user-compare-settings">
+          <div className="user-section-title"><span>List 匹配设置</span></div>
+          <label><span>四舍五入精度</span><select value={decimalPlaces} onChange={(event) => setDecimalPlaces(Number(event.target.value))}>{Array.from({ length: 9 }, (_, value) => <option key={value} value={value}>{value === 0 ? "整数" : `${value} 位小数`}</option>)}</select></label>
+          <label><span>容许误差</span><input type="number" min="0" step="0.01" value={toleranceInput} onChange={(event) => setToleranceInput(event.target.value)} /></label>
+          <small>依次使用：精确匹配 → 四舍五入匹配 → 容许误差匹配（±{tolerance}）</small>
         </section>
-      </div>
+        {!isDemo && <button className="user-reset" onClick={resetDemo}><RotateCcw size={13} /> 返回示例</button>}
+      </aside>
 
-      {isDragging && <div className="user-drop-overlay"><FolderOpen size={35} /><strong>释放以导入 Excel</strong><span>可以一次放入多个工作簿</span></div>}
-    </main>
-  );
+      <section className="user-report user-comparison-report">
+        <header className="user-report-header">
+          <div><span className="user-kicker">对比结果</span><h2><span>{primaryWorkbook?.name ?? "请选择本表"}</span><ArrowLeftRight size={18} /><span>{comparisonWorkbook?.name ?? "请选择对方表"}</span></h2><p>{primarySheet?.name ?? "—"} · {primaryFieldSet?.name ?? "—"} / {comparisonSheet?.name ?? "—"} · {comparisonFieldSet?.name ?? "—"}</p></div>
+          <div className="user-report-actions"><span className={summary.different || summary.error ? "has-errors" : "healthy"}>{summary.different || summary.error ? <AlertCircle size={14} /> : <CheckCircle2 size={14} />}{summary.different} 个差异</span><button disabled={!canCompare || entries.length === 0 || isExporting} onClick={() => void exportComparison()}>{isExporting ? <LoaderCircle className="spin" size={14} /> : <Download size={14} />} 导出对比结果</button></div>
+        </header>
+
+        {notice && <div className={`user-notice ${notice.kind}`}><AlertCircle size={15} /><span>{notice.text}</span><button aria-label="关闭提示" onClick={() => setNotice(null)}>×</button></div>}
+
+        {!canCompare ? <div className="user-empty-results"><ArrowLeftRight size={28} /><strong>请选择两份工作簿</strong><span>导入文件后，在左侧分别选择本表和对方表。</span></div> : <>
+          <section className="user-comparison-summary" aria-label="字段对比汇总">
+            <article className="different"><span>不同</span><strong>{summary.different}</strong><small>优先显示在下方</small></article>
+            <article className="error"><span>无法比较</span><strong>{summary.error}</strong><small>公式错误或缺少字段</small></article>
+            <article className="equal"><span>一致</span><strong>{summary.equal}</strong><small>精确、四舍五入或误差匹配</small></article>
+          </section>
+
+          <section className="user-results-section">
+            <div className="user-results-heading"><div><span>字段对比</span><small>{entries.length} 个字段</small></div><p>不同和无法比较的字段排在前面</p></div>
+            <div className="user-compare-field-list">
+              {entries.map(({ field, comparison }) => {
+                const primaryValue = comparison?.primaryResult?.value;
+                const otherValue = comparison?.comparisonResult?.value;
+                const exact = comparison?.listMatches.filter((item) => item.method === "exact").length ?? 0;
+                const rounded = comparison?.listMatches.filter((item) => item.method === "rounded").length ?? 0;
+                const tolerated = comparison?.listMatches.filter((item) => item.method === "tolerance").length ?? 0;
+                return <article key={field.id} className={`user-comparison-card ${comparison?.status ?? "error"}`}>
+                  <header><div><span className={`type-pill ${field.type}`}>{field.type.toUpperCase()}</span><strong>{field.remark || field.name}</strong>{field.remark && <small>{field.name}</small>}</div><em>{comparisonStatusText(comparison?.status)}</em></header>
+                  {comparison?.error ? <p><AlertCircle size={13} /> {comparison.error}</p> : <>
+                    <div className="user-comparison-values"><span><small>本表</small><strong>{primaryValue?.kind === "number" ? formatNumber(primaryValue.value) : primaryValue?.kind === "list" ? `${primaryValue.values.length} 项` : "—"}</strong></span><ArrowLeftRight size={14} /><span><small>对方表</small><strong>{otherValue?.kind === "number" ? formatNumber(otherValue.value) : otherValue?.kind === "list" ? `${otherValue.values.length} 项` : "—"}</strong></span></div>
+                    {field.type === "number" ? <footer>差值（本表 − 对方表）：<strong>{formatNumber(comparison?.numberDelta)}</strong></footer> : <footer><span>精确 {exact}</span><span>四舍五入 {rounded}</span><span>误差匹配 {tolerated}</span><span className={comparison?.primaryOnly.length ? "has-difference" : ""}>仅 {primaryFieldSet?.name} {comparison?.primaryOnly.length ?? 0}</span><span className={comparison?.comparisonOnly.length ? "has-difference" : ""}>仅 {comparisonFieldSet?.name} {comparison?.comparisonOnly.length ?? 0}</span></footer>}
+                  </>}
+                </article>;
+              })}
+            </div>
+          </section>
+
+          {primaryWorkbook && primarySheet && comparisonWorkbook && comparisonSheet && <section className="user-preview-section">
+            <div className="user-results-heading"><div><span>单元格对比</span><small>绿色已匹配 · 红色仅一边有</small></div><p>最多预览前 60 行、20 列</p></div>
+            <div className="user-preview-grid"><WorkbookPreview label="本表" workbook={primaryWorkbook} sheet={primarySheet} marks={primaryMarks} /><WorkbookPreview label="对方表" workbook={comparisonWorkbook} sheet={comparisonSheet} marks={comparisonMarks} /></div>
+          </section>}
+        </>}
+      </section>
+    </div>
+
+    {isDragging && <div className="user-drop-overlay"><FolderOpen size={35} /><strong>释放以导入 Excel</strong><span>建议同时放入两份需要对比的工作簿</span></div>}
+  </main>;
 }

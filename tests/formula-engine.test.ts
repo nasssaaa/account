@@ -702,6 +702,30 @@ test("map supports row arithmetic, parentheses, custom parameters, and condition
   assert.deepEqual(conditions.values, [true, true]);
 });
 
+test("map arithmetic treats blank cells as zero while preserving errors for text", () => {
+  const blankSheet: ParsedSheet = {
+    id: "map-blanks",
+    name: "空值算术",
+    rowCount: 3,
+    colCount: 7,
+    cells: [
+      [null, null, null, { value: null, display: "" }, null, { value: 2, display: "2" }, { value: 10, display: "10" }],
+      [null, null, null, { value: 3, display: "3" }, null, { value: null, display: "" }, { value: 10, display: "10" }],
+      [null, null, null, { value: null, display: "" }, null, { value: null, display: "" }, { value: 10, display: "10" }],
+    ].map((row) => row.map((cell) => cell ?? { value: null, display: "" })),
+  };
+
+  const mapped = resolveList("filter(G, value is number).map(row => value * (row.D + row.F))", blankSheet);
+  assert.deepEqual(mapped.values, [20, 30, 0]);
+  assert.deepEqual(resolveList("map(D, row => -row.D)", blankSheet).values, [0, -3, 0]);
+
+  blankSheet.cells[0][3] = { value: "文本", display: "文本" };
+  assert.throws(
+    () => resolveList("G1:G1.map(row => value * (row.D + row.F))", blankSheet),
+    /在 G1 计算失败.*两侧必须都是数值/,
+  );
+});
+
 test("map accepts a filtered list so headers can be excluded before arithmetic", () => {
   const list = resolveList("map(filter(C, row => row.C is number), row => row.C - row.D)", salesSheet);
   assert.deepEqual(list.addresses, ["C2", "C3", "C4", "C5", "C6", "C7", "C8"]);

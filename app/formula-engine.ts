@@ -50,6 +50,14 @@ interface ConditionCompileScope {
 type ConditionPredicate = (context: ConditionEvaluationContext) => boolean;
 type OperandResolver = (context: ConditionEvaluationContext) => CellPrimitive;
 
+function mapArithmeticValue(value: CellPrimitive): CellPrimitive {
+  return value === null || value === "" ? 0 : value;
+}
+
+function normalizeMapArithmeticZero(value: number): number {
+  return Object.is(value, -0) ? 0 : value;
+}
+
 function isConditionWordCharacter(character: string | undefined): boolean {
   return Boolean(character && /[\p{L}\p{N}_]/u.test(character));
 }
@@ -282,9 +290,9 @@ class MapExpressionParser {
     this.position += 1;
     const operand = this.parseUnary();
     return (context) => {
-      const value = operand(context);
+      const value = mapArithmeticValue(operand(context));
       if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`一元 ${operator} 只能用于数值`);
-      return operator === "-" ? -value : value;
+      return normalizeMapArithmeticZero(operator === "-" ? -value : value);
     };
   }
 
@@ -329,8 +337,8 @@ class MapExpressionParser {
 
   private combine(left: OperandResolver, right: OperandResolver, operator: string): OperandResolver {
     return (context) => {
-      const leftValue = left(context);
-      const rightValue = right(context);
+      const leftValue = mapArithmeticValue(left(context));
+      const rightValue = mapArithmeticValue(right(context));
       if (operator === "+" && typeof leftValue === "string" && typeof rightValue === "string") {
         return leftValue + rightValue;
       }
@@ -340,11 +348,11 @@ class MapExpressionParser {
       ) {
         throw new Error(`${operator} 两侧必须都是数值${operator === "+" ? "或都是文本" : ""}`);
       }
-      if (operator === "+") return leftValue + rightValue;
-      if (operator === "-") return leftValue - rightValue;
-      if (operator === "*") return leftValue * rightValue;
+      if (operator === "+") return normalizeMapArithmeticZero(leftValue + rightValue);
+      if (operator === "-") return normalizeMapArithmeticZero(leftValue - rightValue);
+      if (operator === "*") return normalizeMapArithmeticZero(leftValue * rightValue);
       if (rightValue === 0) throw new Error("不能除以 0");
-      return leftValue / rightValue;
+      return normalizeMapArithmeticZero(leftValue / rightValue);
     };
   }
 

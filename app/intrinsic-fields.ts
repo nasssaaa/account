@@ -44,10 +44,9 @@ export function ensureIntrinsicFields(fieldSet: FieldSet): FieldSet {
   const fields = fieldSet.fields.map((field) => {
     const spec = INTRINSIC_FIELD_SPECS.find((item) => item.name === field.name);
     if (!spec) return field;
-    const remark = field.remark === undefined ? spec.remark : field.remark;
-    if (field.type === spec.type && field.intrinsic === true && field.remark === remark) return field;
+    if (field.type === spec.type && field.intrinsic === true && field.remark === spec.remark) return field;
     changed = true;
-    return { ...field, type: spec.type, remark, intrinsic: true };
+    return { ...field, type: spec.type, remark: spec.remark, intrinsic: true };
   });
   const existingNames = new Set(fields.map((field) => field.name));
   for (const spec of INTRINSIC_FIELD_SPECS) {

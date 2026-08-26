@@ -50,7 +50,7 @@ test("adds all intrinsic accounting fields to a field set with their fixed types
   assert.equal(normalized.fields.find((field) => field.name === "money_end")?.formula, "money_start + money_result");
 });
 
-test("preserves existing intrinsic formulas and explicit remarks while repairing the required type", () => {
+test("preserves existing intrinsic formulas while restoring the fixed type and remark", () => {
   const source: FieldSet = {
     ...fieldSet("finance", "财务", 1, 10),
     fields: [{
@@ -67,6 +67,6 @@ test("preserves existing intrinsic formulas and explicit remarks while repairing
   assert.equal(gold?.id, "existing-gold");
   assert.equal(gold?.type, "list");
   assert.equal(gold?.formula, "filter(F, value is number)");
-  assert.equal(gold?.remark, "自定义备注");
+  assert.equal(gold?.remark, "金发生额列表");
   assert.equal(gold?.intrinsic, true);
 });

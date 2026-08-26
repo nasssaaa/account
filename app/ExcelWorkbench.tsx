@@ -748,12 +748,12 @@ export default function ExcelWorkbench() {
 
   const saveActiveFieldSet = async (nextFields: FieldDefinition[]) => {
     if (!activeFieldSet) return;
-    const updated: FieldSet = {
+    const updated = ensureIntrinsicFields({
       ...activeFieldSet,
       version: 1,
       fields: nextFields,
       updatedAt: Date.now(),
-    };
+    });
     setFieldSets((current) => [updated, ...current.filter((fieldSet) => fieldSet.id !== updated.id)]);
     await persistFieldSet(updated);
     setNotice({ kind: "success", text: `字段集 ${updated.name} 已更新` });
@@ -1423,13 +1423,13 @@ export default function ExcelWorkbench() {
                 formulaEditorRef.current?.focus();
               }
             }} placeholder={draft.type === "list" ? "例如 income" : "例如 total"} />{draftNameError && <small className="field-name-error"><AlertCircle size={12} /> {draftNameError}</small>}</label>
-            <label>备注名（选填）<input aria-keyshortcuts="Control+S Meta+S" value={draft.remark} onChange={(event) => setDraft((current) => ({ ...current, remark: event.target.value }))} onKeyDown={(event) => {
+            <label>备注名{dialog.intrinsic ? "（固有字段固定）" : "（选填）"}<input disabled={dialog.intrinsic} aria-keyshortcuts="Control+S Meta+S" value={draft.remark} onChange={(event) => setDraft((current) => ({ ...current, remark: event.target.value }))} onKeyDown={(event) => {
               if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
                 event.preventDefault();
                 event.stopPropagation();
                 if (canSubmitDraft) void submitField();
               }
-            }} placeholder="例如：金期初额" maxLength={80} /><small className="field-remark-hint">用于界面说明，不参与公式引用</small></label>
+            }} placeholder="例如：金期初额" maxLength={80} /><small className="field-remark-hint">{dialog.intrinsic ? "系统标准备注，不可修改" : "用于界面说明，不参与公式引用"}</small></label>
           </div>
 
           <div className="formula-workspace">

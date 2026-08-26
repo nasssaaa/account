@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {
+  formulaCompletionSortText, formulaCompletionUsageKey, normalizeFormulaCompletionUsage, recordFormulaCompletionUsage,
+} from "../app/formula-completion-ranking";
 import { formulaValueSyncAction } from "../app/formula-editor-sync";
 import { diagnosticFromError, FORMULA_FUNCTIONS, FORMULA_LIST_METHODS, formulaHelpForName, syntaxDiagnostics } from "../app/formula-language";
 
@@ -16,6 +19,34 @@ test("formula editor ignores stale controlled values while rapid input is pendin
   assert.equal(formulaValueSyncAction("money", "money", "money"), "acknowledge-local");
   assert.equal(formulaValueSyncAction("old", "new", null), "apply-external");
   assert.equal(formulaValueSyncAction("same", "same", null), "none");
+});
+
+test("formula completion ranking promotes frequently accepted candidates", () => {
+  const sumKey = formulaCompletionUsageKey("function", "sum");
+  let usage = recordFormulaCompletionUsage({}, sumKey, 100);
+  usage = recordFormulaCompletionUsage(usage, sumKey, 200);
+  const frequent = formulaCompletionSortText({ label: "sum", query: "", basePriority: "0_function", usage: usage[sumKey] });
+  const unused = formulaCompletionSortText({ label: "average", query: "", basePriority: "0_function" });
+  assert.ok(frequent < unused);
+  assert.deepEqual(usage[sumKey], { count: 2, lastUsedAt: 200 });
+});
+
+test("formula completion ranking keeps a typed prefix ahead of unrelated frequent candidates", () => {
+  const prefixMatch = formulaCompletionSortText({ label: "sum", query: "su", basePriority: "0_function" });
+  const frequentUnrelated = formulaCompletionSortText({
+    label: "average",
+    query: "su",
+    basePriority: "0_function",
+    usage: { count: 999, lastUsedAt: 999 },
+  });
+  assert.ok(prefixMatch < frequentUnrelated);
+});
+
+test("formula completion usage ignores damaged saved preferences", () => {
+  assert.deepEqual(normalizeFormulaCompletionUsage({
+    "function:sum": { count: 3.8, lastUsedAt: 123 },
+    broken: { count: "nope", lastUsedAt: 456 },
+  }), { "function:sum": { count: 3, lastUsedAt: 123 } });
 });
 
 test("syntax diagnostics validates list literal square brackets", () => {

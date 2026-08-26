@@ -17,6 +17,7 @@ import {
 } from "./cell-selection";
 import { downloadComparisonExcel } from "./comparison-export";
 import type { FieldDefinition, FieldResult, FieldSet, FieldType, ParsedWorkbook } from "./domain";
+import { normalizeFormulaCompletionUsage, type FormulaCompletionUsage } from "./formula-completion-ranking";
 import { compareFieldResults, type FieldComparison } from "./field-comparison";
 import { orderFieldsForDisplay } from "./field-order";
 import { matchFieldSetByTableName, type FieldSetNameMatch } from "./field-set-matching";
@@ -42,7 +43,7 @@ interface FieldDialogState { mode: "create" | "edit"; fieldId?: string; }
 interface DraftFormulaPreview { formula: string; result?: FieldResult; error?: string; diagnostics: FormulaEditorDiagnostic[]; }
 type ExplorerMode = "workbook" | "fieldsets" | "formulas";
 type ActionMenu = "app" | "workbook";
-interface ViewPreferences { clickEffects: boolean; compactGrid: boolean; fillBlankGrid: boolean; }
+interface ViewPreferences { clickEffects: boolean; compactGrid: boolean; fillBlankGrid: boolean; formulaCompletionUsage: FormulaCompletionUsage; }
 type CursorMode = "default" | "action" | "cell" | "text";
 type ContextTarget =
   | { kind: "workspace" }
@@ -51,7 +52,7 @@ type ContextTarget =
 interface ContextMenuState { x: number; y: number; target: ContextTarget; }
 interface ClickPulse { id: number; x: number; y: number; button: "left" | "right"; }
 const emptyDraft: FieldDraft = { name: "", type: "list", formula: "" };
-const defaultViewPreferences: ViewPreferences = { clickEffects: true, compactGrid: false, fillBlankGrid: true };
+const defaultViewPreferences: ViewPreferences = { clickEffects: true, compactGrid: false, fillBlankGrid: true, formulaCompletionUsage: {} };
 
 function makeId(prefix: string): string { return `${prefix}-${crypto.randomUUID()}`; }
 function currentTimestamp(): number { return Date.now(); }
@@ -185,7 +186,15 @@ export default function ExcelWorkbench() {
   useEffect(() => {
     let cancelled = false;
     void loadViewPreferences<ViewPreferences>()
-      .then((saved) => { if (!cancelled && saved) setViewPreferences({ ...defaultViewPreferences, ...saved }); })
+      .then((saved) => {
+        if (!cancelled && saved) {
+          setViewPreferences({
+            ...defaultViewPreferences,
+            ...saved,
+            formulaCompletionUsage: normalizeFormulaCompletionUsage(saved.formulaCompletionUsage),
+          });
+        }
+      })
       .catch(() => { /* File storage errors are reported by the main data loaders. */ });
     return () => { cancelled = true; };
   }, []);
@@ -1021,6 +1030,14 @@ export default function ExcelWorkbench() {
     });
   };
 
+  const updateFormulaCompletionUsage = (formulaCompletionUsage: FormulaCompletionUsage) => {
+    setViewPreferences((current) => {
+      const next = { ...current, formulaCompletionUsage };
+      void persistViewPreferences(next).catch(() => setNotice({ kind: "error", text: "公式补全习惯保存到本地文件失败" }));
+      return next;
+    });
+  };
+
   const showLocalDataFolder = async () => {
     try {
       await openLocalDataFolder();
@@ -1409,8 +1426,10 @@ export default function ExcelWorkbench() {
                 fields={formulaEditorFields}
                 columns={formulaColumns}
                 diagnostics={draftFormulaPreview?.diagnostics ?? []}
+                completionUsage={viewPreferences.formulaCompletionUsage}
                 onChange={(formula) => setDraft((current) => ({ ...current, formula }))}
                 onSave={() => { if (canSubmitDraft) void submitField(); }}
+                onCompletionUsageChange={updateFormulaCompletionUsage}
                 onContextHelpChange={setFormulaContextHelp}
               />
             </div>

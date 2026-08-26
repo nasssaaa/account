@@ -131,6 +131,7 @@ export default function ExcelWorkbench() {
   const [fieldSetName, setFieldSetName] = useState("");
   const [isFieldSetPickerOpen, setIsFieldSetPickerOpen] = useState(false);
   const [fieldSetSearch, setFieldSetSearch] = useState("");
+  const [fieldSetLibrarySearch, setFieldSetLibrarySearch] = useState("");
   const [fieldSetPendingDelete, setFieldSetPendingDelete] = useState<FieldSet | null>(null);
   const [previewedListFieldId, setPreviewedListFieldId] = useState<string | null>(null);
   const [cursorMode, setCursorMode] = useState<CursorMode>("default");
@@ -320,6 +321,11 @@ export default function ExcelWorkbench() {
     if (!query) return fieldSets;
     return fieldSets.filter((fieldSet) => fieldSet.name.normalize("NFKC").toLocaleLowerCase("zh-CN").includes(query));
   }, [fieldSetSearch, fieldSets]);
+  const filteredLibraryFieldSets = useMemo(() => {
+    const query = fieldSetLibrarySearch.trim().normalize("NFKC").toLocaleLowerCase("zh-CN");
+    if (!query) return fieldSets;
+    return fieldSets.filter((fieldSet) => fieldSet.name.normalize("NFKC").toLocaleLowerCase("zh-CN").includes(query));
+  }, [fieldSetLibrarySearch, fieldSets]);
   const currentWorkbookBinding = workbookBindings.find((binding) => binding.workbookId === workbook.id);
   const workbookAppliedFieldSet = fieldSets.find((fieldSet) => fieldSet.id === currentWorkbookBinding?.fieldSetId);
   const activeFieldSetAppliedToWorkbook = Boolean(activeFieldSet && currentWorkbookBinding?.fieldSetId === activeFieldSet.id);
@@ -1126,8 +1132,9 @@ export default function ExcelWorkbench() {
             <>
               <div className="panel-heading"><span>字段集库</span><button className="inline-icon" aria-label="新建字段集" onClick={() => setIsFieldSetNameOpen(true)}><Plus size={15} /></button></div>
               <div className="fieldset-tools"><button onClick={() => setIsFieldSetNameOpen(true)}><CirclePlus size={14} /> 新建</button><button onClick={() => fieldSetInputRef.current?.click()}><FileJson size={14} /> 导入</button></div>
+              <div className="fieldset-library-search"><Search size={13} /><input value={fieldSetLibrarySearch} onChange={(event) => setFieldSetLibrarySearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") setFieldSetLibrarySearch(""); }} placeholder="搜索字段集名称" aria-label="搜索左侧字段集库" /><small>{filteredLibraryFieldSets.length}/{fieldSets.length}</small>{fieldSetLibrarySearch && <button type="button" aria-label="清除字段集搜索" title="清除搜索" onClick={() => setFieldSetLibrarySearch("")}><X size={12} /></button>}</div>
               <div className="fieldset-library">
-                {fieldSets.map((fieldSet) => {
+                {filteredLibraryFieldSets.map((fieldSet) => {
                   const active = fieldSet.id === activeFieldSet?.id;
                   return <div key={fieldSet.id} className={`fieldset-group ${active ? "active" : ""}`}>
                     <div className="fieldset-group-head">
@@ -1140,6 +1147,7 @@ export default function ExcelWorkbench() {
                   </div>;
                 })}
                 {fieldSets.length === 0 && <button className="empty-fieldsets" onClick={() => setIsFieldSetNameOpen(true)}><Layers3 size={20} /><strong>还没有字段集</strong><span>新建一套可复用字段规则</span></button>}
+                {fieldSets.length > 0 && filteredLibraryFieldSets.length === 0 && <div className="fieldset-search-empty"><Search size={18} /><strong>没有找到“{fieldSetLibrarySearch.trim()}”</strong><button onClick={() => setFieldSetLibrarySearch("")}>清除搜索</button></div>}
               </div>
               {activeFieldSet && <div className="library-actions"><button onClick={duplicateFieldSet}><Copy size={14} /> 复制</button><button onClick={() => downloadFieldSet(activeFieldSet)}><Save size={14} /> 导出</button><button className="danger" onClick={() => setFieldSetPendingDelete(activeFieldSet)}><Trash2 size={14} /> 删除</button></div>}
             </>

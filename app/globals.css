@@ -50,7 +50,7 @@ button { color: inherit; font: inherit; }
 .activity.active::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 2px; background: var(--blue); }
 .activity-spacer { flex: 1; }
 
-.explorer { display: flex; flex-direction: column; background: var(--panel); border-right: 1px solid var(--line); min-width: 0; }
+.explorer { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); border-right: 1px solid var(--line); }
 .panel-heading { height: 36px; padding: 0 13px; display: flex; align-items: center; justify-content: space-between; color: #bbbbbb; font-size: 11px; text-transform: uppercase; letter-spacing: .07em; }
 .import-button { margin: 4px 10px 14px; height: 30px; border: 1px solid #3b3b3b; border-radius: 4px; background: #2a2a2a; display: flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; }
 .import-button:hover { border-color: #555; background: #303030; }
@@ -99,7 +99,14 @@ button { color: inherit; font: inherit; }
 .fieldset-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 3px 10px 10px; }
 .fieldset-tools button, .library-actions button { height: 28px; border: 1px solid #393939; border-radius: 4px; background: #282828; display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 11px; cursor: pointer; }
 .fieldset-tools button:hover, .library-actions button:hover { background: #303030; border-color: #4b4b4b; }
-.fieldset-library { min-height: 0; overflow: auto; }
+.fieldset-library-search { height: 29px; margin: 0 10px 8px; padding: 0 7px; display: grid; grid-template-columns: 14px minmax(0, 1fr) auto auto; align-items: center; gap: 5px; border: 1px solid #39393d; border-radius: 4px; background: #1d1d1e; color: #737373; }
+.fieldset-library-search:focus-within { border-color: #1689d8; box-shadow: 0 0 0 1px rgba(22,137,216,.15); }
+.fieldset-library-search input { min-width: 0; border: 0; outline: 0; background: transparent; color: #ddd; font-size: 10px; }
+.fieldset-library-search input::placeholder { color: #666; }
+.fieldset-library-search small { color: #626262; font-size: 8px; }
+.fieldset-library-search button { width: 18px; height: 18px; padding: 0; border: 0; border-radius: 3px; display: grid; place-items: center; background: transparent; color: #777; }
+.fieldset-library-search button:hover { background: #383838; color: #ddd; }
+.fieldset-library { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .fieldset-group { border-bottom: 1px solid #2c2c2c; }
 .fieldset-group-head { min-height: 49px; padding-right: 5px; display: grid; grid-template-columns: 1fr 25px; align-items: center; }
 .fieldset-group-head:hover { background: #292929; }
@@ -115,6 +122,10 @@ button { color: inherit; font: inherit; }
 .empty-fieldsets { width: calc(100% - 20px); margin: 12px 10px; padding: 22px 10px; border: 1px dashed #454545; border-radius: 6px; background: transparent; display: grid; justify-items: center; gap: 6px; color: #777; }
 .empty-fieldsets strong { color: #bbb; font-size: 11px; }
 .empty-fieldsets span { font-size: 9px; }
+.fieldset-search-empty { min-height: 120px; padding: 22px 10px; display: grid; place-content: center; justify-items: center; gap: 7px; color: #666; text-align: center; }
+.fieldset-search-empty strong { max-width: 170px; overflow-wrap: anywhere; color: #999; font-size: 10px; font-weight: 500; }
+.fieldset-search-empty button { height: 25px; padding: 0 9px; border: 1px solid #3b3b3b; border-radius: 4px; background: #292929; color: #aaa; font-size: 9px; }
+.fieldset-search-empty button:hover { border-color: #505050; background: #313131; color: #ddd; }
 .library-actions { margin-top: auto; padding: 10px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; border-top: 1px solid var(--line); }
 .library-actions .danger { color: #d88a8a; }
 

@@ -939,8 +939,8 @@ button { color: inherit; font: inherit; }
 .user-comparison-detail > footer { font-size: 11px; gap: 8px 18px; }
 .user-list-difference-detail { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .user-list-difference-detail > section { min-width: 0; overflow: hidden; border: 1px solid #3b464c; border-radius: 7px; background: rgba(10,15,18,.38); }
-.user-list-difference-detail > section.primary { border-color: rgba(72,174,232,.28); }
-.user-list-difference-detail > section.comparison { border-color: rgba(229,162,96,.28); }
+.user-list-difference-detail > section.list-side-primary { border-color: rgba(72,174,232,.28); }
+.user-list-difference-detail > section.list-side-comparison { border-color: rgba(229,162,96,.28); }
 .user-list-difference-detail > section > header { min-height: 37px; padding: 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid rgba(255,255,255,.06); }
 .user-list-difference-detail > section > header strong { overflow: hidden; color: #cbd6da; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .user-list-difference-detail > section > header span { color: #84949c; font-size: 10px; }

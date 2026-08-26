@@ -505,7 +505,7 @@ export default function UserWorkbench() {
                     {[
                       { label: `仅 ${primaryFieldSet?.name}`, items: selectedComparison?.primaryOnly ?? [], side: "primary" },
                       { label: `仅 ${comparisonFieldSet?.name}`, items: selectedComparison?.comparisonOnly ?? [], side: "comparison" },
-                    ].map((group) => <section key={group.side} className={group.side}><header><strong>{group.label}</strong><span>{group.items.length} 项</span></header><div>{group.items.slice(0, 14).map((item, index) => <p key={`${item.address}-${index}`}><code>{item.address || "—"}</code><span>{formatDifferenceValue(item.value)}</span></p>)}{group.items.length > 14 && <small>另有 {group.items.length - 14} 项，请导出 Excel 查看全部</small>}{group.items.length === 0 && <small>没有仅此表存在的项目</small>}</div></section>)}
+                    ].map((group) => <section key={group.side} className={`list-side-${group.side}`}><header><strong>{group.label}</strong><span>{group.items.length} 项</span></header><div>{group.items.slice(0, 14).map((item, index) => <p key={`${item.address}-${index}`}><code>{item.address || "—"}</code><span>{formatDifferenceValue(item.value)}</span></p>)}{group.items.length > 14 && <small>另有 {group.items.length - 14} 项，请导出 Excel 查看全部</small>}{group.items.length === 0 && <small>没有仅此表存在的项目</small>}</div></section>)}
                   </div> : null}
                 </>}
               </>}

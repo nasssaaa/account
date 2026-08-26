@@ -95,12 +95,37 @@ test("List comparison supports a custom tolerance and rejects values outside it"
 test("List tolerance matching pairs sorted numeric values one-to-one", () => {
   const result = compareFieldResults(
     [listField],
-    new Map([["list", list("list", ["A1", "A2"], [2, 1])]]),
-    new Map([["list", list("list", ["C1", "C2"], [1, 0])]]),
+    new Map([["list", list("list", ["A1", "A2"], [2.1, 1.1])]]),
+    new Map([["list", list("list", ["C1", "C2"], [0.2, 1.2])]]),
     { listTolerance: 1 },
   ).get("list");
   assert.equal(result?.status, "equal");
   assert.equal(result?.listMatches.length, 2);
+});
+
+test("List comparison preserves exact matches before rounded and tolerance matches", () => {
+  const result = compareFieldResults(
+    [listField],
+    new Map([["list", list("list", ["A1", "A2"], [1.004, 1.001])]]),
+    new Map([["list", list("list", ["C1", "C2"], [1.004, 1.006])]]),
+    { listDecimalPlaces: 2, listTolerance: 0.01 },
+  ).get("list");
+  assert.deepEqual(result?.listMatches.map((item) => [item.primary.address, item.comparison.address]), [
+    ["A1", "C1"],
+    ["A2", "C2"],
+  ]);
+});
+
+test("List comparison preserves rounded matches before considering tolerance", () => {
+  const result = compareFieldResults(
+    [listField],
+    new Map([["list", list("list", ["A1", "A2"], [0.994, 1.001])]]),
+    new Map([["list", list("list", ["C1", "C2"], [0.999, 1.006])]]),
+    { listDecimalPlaces: 2, listTolerance: 0.01 },
+  ).get("list");
+  assert.deepEqual(result?.listMatches.map((item) => [item.primary.address, item.comparison.address]), [["A2", "C1"]]);
+  assert.deepEqual(result?.primaryOnly, [{ address: "A1", value: 0.994 }]);
+  assert.deepEqual(result?.comparisonOnly, [{ address: "C2", value: 1.006 }]);
 });
 
 test("comparison evaluates corresponding fields from a different field set by normalized name and type", () => {

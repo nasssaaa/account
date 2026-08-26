@@ -116,21 +116,57 @@ function compareList(
   });
   const matchedComparisonByPrimary = new Map<number, number>();
   const matchedComparisonIndexes = new Set<number>();
+  const match = (primaryIndex: number, comparisonIndex: number) => {
+    matchedComparisonByPrimary.set(primaryIndex, comparisonIndex);
+    matchedComparisonIndexes.add(comparisonIndex);
+  };
+
+  // Phase 1: match values that are already exactly equal before any rounding.
   primary.values.forEach((value, index) => {
     if (typeof value === "number" && Number.isFinite(value)) return;
     const matchedIndex = comparisonBuckets.get(primitiveToken(value, decimalPlaces))?.pop();
     if (matchedIndex === undefined) return;
-    matchedComparisonByPrimary.set(index, matchedIndex);
-    matchedComparisonIndexes.add(matchedIndex);
+    match(index, matchedIndex);
   });
 
+  const exactNumberBuckets = new Map<number, number[]>();
+  comparison.values.forEach((value, index) => {
+    if (typeof value !== "number" || !Number.isFinite(value)) return;
+    const bucket = exactNumberBuckets.get(value);
+    if (bucket) bucket.push(index);
+    else exactNumberBuckets.set(value, [index]);
+  });
+  primary.values.forEach((value, index) => {
+    if (typeof value !== "number" || !Number.isFinite(value)) return;
+    const matchedIndex = exactNumberBuckets.get(value)?.pop();
+    if (matchedIndex === undefined) return;
+    match(index, matchedIndex);
+  });
+
+  // Phase 2: match remaining numeric values after applying the selected rounding precision.
+  const roundedNumberBuckets = new Map<string, number[]>();
+  comparison.values.forEach((value, index) => {
+    if (matchedComparisonIndexes.has(index) || typeof value !== "number" || !Number.isFinite(value)) return;
+    const key = roundedListNumberToken(value, decimalPlaces);
+    const bucket = roundedNumberBuckets.get(key);
+    if (bucket) bucket.push(index);
+    else roundedNumberBuckets.set(key, [index]);
+  });
+  primary.values.forEach((value, index) => {
+    if (matchedComparisonByPrimary.has(index) || typeof value !== "number" || !Number.isFinite(value)) return;
+    const matchedIndex = roundedNumberBuckets.get(roundedListNumberToken(value, decimalPlaces))?.pop();
+    if (matchedIndex === undefined) return;
+    match(index, matchedIndex);
+  });
+
+  // Phase 3: use tolerance only for numeric values still unmatched after the first two phases.
   const primaryNumbers = primary.values.flatMap((value, index) => (
-    typeof value === "number" && Number.isFinite(value)
+    !matchedComparisonByPrimary.has(index) && typeof value === "number" && Number.isFinite(value)
       ? [{ index, rounded: roundedListNumber(value, decimalPlaces) }]
       : []
   )).sort((left, right) => left.rounded - right.rounded || left.index - right.index);
   const comparisonNumbers = comparison.values.flatMap((value, index) => (
-    typeof value === "number" && Number.isFinite(value)
+    !matchedComparisonIndexes.has(index) && typeof value === "number" && Number.isFinite(value)
       ? [{ index, rounded: roundedListNumber(value, decimalPlaces) }]
       : []
   )).sort((left, right) => left.rounded - right.rounded || left.index - right.index);
@@ -147,8 +183,7 @@ function compareList(
       tolerance,
     );
     if (Math.abs(difference) <= tolerance + floatingPointSlack) {
-      matchedComparisonByPrimary.set(primaryNumber.index, comparisonNumber.index);
-      matchedComparisonIndexes.add(comparisonNumber.index);
+      match(primaryNumber.index, comparisonNumber.index);
       primaryNumberIndex += 1;
       comparisonNumberIndex += 1;
     } else if (difference < 0) {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { FieldDefinition, FieldResult } from "../app/domain";
+import { buildComparisonExportData } from "../app/comparison-export";
 import { compareFieldResults } from "../app/field-comparison";
 
 const listField: FieldDefinition = { id: "list", name: "明细", type: "list", formula: "A1:A3" };
@@ -22,6 +23,11 @@ test("List comparison ignores addresses and element order", () => {
   ).get("list");
   assert.equal(result?.status, "equal");
   assert.deepEqual(result?.primaryMatched.map((item) => item.address), ["A1", "A2", "A3"]);
+  assert.deepEqual(result?.listMatches.map((item) => [item.primary.address, item.comparison.address]), [
+    ["A1", "F8"],
+    ["A2", "F9"],
+    ["A3", "F7"],
+  ]);
   assert.deepEqual(result?.primaryOnly, []);
 });
 
@@ -122,4 +128,32 @@ test("calculation errors are shown as unavailable comparisons", () => {
   ).get("number");
   assert.equal(result?.status, "error");
   assert.equal(result?.error, "公式错误");
+});
+
+test("comparison export contains matched and one-sided List details", () => {
+  const comparisons = compareFieldResults(
+    [listField],
+    new Map([["list", list("list", ["A1", "A2"], [88.04, 100])]]),
+    new Map([["list", list("list", ["H9", "H10"], [88.04, 200])]]),
+    { listDecimalPlaces: 2 },
+  );
+  const exported = buildComparisonExportData({
+    currentWorkbookName: "当前.xlsx",
+    currentSheetName: "Sheet1",
+    currentFieldSetName: "当前字段集",
+    comparisonWorkbookName: "对比.xlsx",
+    comparisonSheetName: "明细",
+    comparisonFieldSetName: "对比字段集",
+    listDecimalPlaces: 2,
+    fields: [listField],
+    comparisons,
+    generatedAt: new Date("2026-08-26T08:00:00Z"),
+  });
+  assert.deepEqual(exported.listRows, [
+    { 字段名: "明细", 匹配状态: "两表匹配", 当前单元格: "A1", 当前值: 88.04, 对比单元格: "H9", 对比值: 88.04 },
+    { 字段名: "明细", 匹配状态: "仅当前表", 当前单元格: "A2", 当前值: 100, 对比单元格: "", 对比值: "" },
+    { 字段名: "明细", 匹配状态: "仅对比表", 当前单元格: "", 当前值: "", 对比单元格: "H10", 对比值: 200 },
+  ]);
+  assert.equal(exported.fieldRows[0].当前表独有, 1);
+  assert.equal(exported.fieldRows[0].对比表独有, 1);
 });

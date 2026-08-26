@@ -12,6 +12,11 @@ export interface ListDifferenceItem {
   value: CellPrimitive;
 }
 
+export interface ListMatchItem {
+  primary: ListDifferenceItem;
+  comparison: ListDifferenceItem;
+}
+
 export interface FieldComparison {
   fieldId: string;
   fieldName: string;
@@ -19,6 +24,7 @@ export interface FieldComparison {
   status: FieldComparisonStatus;
   primaryResult?: FieldResult;
   comparisonResult?: FieldResult;
+  listMatches: ListMatchItem[];
   primaryMatched: ListDifferenceItem[];
   primaryOnly: ListDifferenceItem[];
   comparisonOnly: ListDifferenceItem[];
@@ -68,6 +74,7 @@ function errorComparison(field: FieldDefinition, primaryResult: FieldResult | un
     status: "error",
     primaryResult,
     comparisonResult,
+    listMatches: [],
     primaryMatched: [],
     primaryOnly: [],
     comparisonOnly: [],
@@ -90,6 +97,7 @@ function compareList(field: FieldDefinition, primaryResult: FieldResult, compari
     else comparisonBuckets.set(key, [index]);
   });
   const matchedComparisonIndexes = new Set<number>();
+  const listMatches: ListMatchItem[] = [];
   const primaryMatched: ListDifferenceItem[] = [];
   const primaryOnly: ListDifferenceItem[] = [];
 
@@ -100,7 +108,13 @@ function compareList(field: FieldDefinition, primaryResult: FieldResult, compari
       primaryOnly.push({ address: primary.addresses[index] ?? "", value });
     } else {
       matchedComparisonIndexes.add(matchedIndex);
-      primaryMatched.push({ address: primary.addresses[index] ?? "", value });
+      const primaryItem = { address: primary.addresses[index] ?? "", value };
+      const comparisonItem = {
+        address: comparison.addresses[matchedIndex] ?? "",
+        value: comparison.values[matchedIndex],
+      };
+      listMatches.push({ primary: primaryItem, comparison: comparisonItem });
+      primaryMatched.push(primaryItem);
     }
   });
 
@@ -116,6 +130,7 @@ function compareList(field: FieldDefinition, primaryResult: FieldResult, compari
     status: primaryOnly.length === 0 && comparisonOnly.length === 0 ? "equal" : "different",
     primaryResult,
     comparisonResult,
+    listMatches,
     primaryMatched,
     primaryOnly,
     comparisonOnly,
@@ -136,6 +151,7 @@ function compareNumber(field: FieldDefinition, primaryResult: FieldResult, compa
     status: equal ? "equal" : "different",
     primaryResult,
     comparisonResult,
+    listMatches: [],
     primaryMatched: [],
     primaryOnly: [],
     comparisonOnly: [],

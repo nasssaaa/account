@@ -47,7 +47,8 @@ test("adds all intrinsic accounting fields to a field set with their fixed types
     INTRINSIC_FIELD_SPECS.map(({ name, type, remark }) => ({ name, type, remark, intrinsic: true })),
   );
   assert.equal(normalized.fields.find((field) => field.name === "gold_result")?.formula, "sum(gold)");
-  assert.equal(normalized.fields.find((field) => field.name === "money_end")?.formula, "money_start + money_result");
+  assert.equal(normalized.fields.find((field) => field.name === "gold_end")?.formula, "gold_start+gold_result");
+  assert.equal(normalized.fields.find((field) => field.name === "money_end")?.formula, "money_start+money_result");
 });
 
 test("preserves existing intrinsic formulas while restoring the fixed type and remark", () => {
@@ -69,4 +70,22 @@ test("preserves existing intrinsic formulas while restoring the fixed type and r
   assert.equal(gold?.formula, "filter(F, value is number)");
   assert.equal(gold?.remark, "金发生额列表");
   assert.equal(gold?.intrinsic, true);
+});
+
+test("normalizes intrinsic ending formulas and removes result suffixes from List references", () => {
+  const source: FieldSet = {
+    ...fieldSet("finance", "财务", 1, 10),
+    fields: [
+      { id: "gold", name: "gold", type: "list", formula: 'gold_1_result-gold_2_result+custom_result+filter(A, row => row.B == "keep_result")' },
+      { id: "money", name: "money", type: "list", formula: "-money_1_result+money_extra_result" },
+      { id: "gold-end", name: "gold_end", type: "number", formula: "gold_start+gold" },
+      { id: "money-end", name: "money_end", type: "number", formula: "money_start+money" },
+    ],
+  };
+
+  const normalized = ensureIntrinsicFields(source);
+  assert.equal(normalized.fields.find((field) => field.name === "gold")?.formula, 'gold_1-gold_2+custom+filter(A, row => row.B == "keep_result")');
+  assert.equal(normalized.fields.find((field) => field.name === "money")?.formula, "-money_1+money_extra");
+  assert.equal(normalized.fields.find((field) => field.name === "gold_end")?.formula, "gold_start+gold_result");
+  assert.equal(normalized.fields.find((field) => field.name === "money_end")?.formula, "money_start+money_result");
 });

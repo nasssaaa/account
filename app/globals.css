@@ -257,8 +257,11 @@ button { color: inherit; font: inherit; }
 .field-card.comparison-error { border-color: #66502e; }
 .field-interaction-layer { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 6px; background: transparent; }
 .field-interaction-layer:focus-visible { outline: 2px solid #1689d8; outline-offset: 1px; }
-.field-title { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; align-items: center; gap: 5px; }
+.field-title { display: flex; align-items: center; gap: 5px; }
+.field-identity { min-width: 0; flex: 1; display: grid; gap: 1px; }
 .field-name { min-width: 0; overflow: hidden; color: #e0e0e0; font-family: var(--font-geist-mono); font-size: 12px; font-weight: 600; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.field-identity small { overflow: hidden; color: #777; font-size: 9px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.intrinsic-badge { padding: 2px 5px; border: 1px solid #3a5363; border-radius: 8px; background: #20313b; color: #83abc2; font-size: 8px; white-space: nowrap; }
 .field-title svg { color: #666; }
 .field-star { position: relative; z-index: 2; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 3px; background: transparent; display: grid; place-items: center; color: #737373; cursor: pointer; }
 .field-title .field-star svg { color: inherit; }
@@ -420,10 +423,13 @@ button { color: inherit; font: inherit; }
 
 .formula-dialog { width: min(920px, calc(100vw - 30px)); max-height: calc(100vh - 30px); overflow: auto; }
 .formula-dialog header { margin-bottom: 14px; }
-.formula-dialog-meta { display: grid; grid-template-columns: 210px minmax(0, 1fr); align-items: start; gap: 14px; }
+.formula-dialog-meta { display: grid; grid-template-columns: 210px minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 14px; }
 .formula-dialog-meta .field-type-control, .formula-dialog-meta > label { margin: 0; display: grid; gap: 7px; color: #999; font-size: 11px; }
+.formula-dialog-meta .field-type-control > span small { color: #668da5; font-size: 9px; }
 .formula-dialog-meta .segmented { width: 100%; }
+.formula-dialog-meta input:disabled, .formula-dialog-meta button:disabled { opacity: .62; cursor: not-allowed; }
 .field-name-error { min-height: 15px; display: flex; align-items: center; gap: 5px; color: #f48771; font-size: 9px; }
+.field-remark-hint { min-height: 15px; color: #666; font-size: 9px; }
 .formula-workspace { margin-top: 14px; min-height: 285px; display: grid; grid-template-columns: minmax(0, 1fr) 250px; border: 1px solid #414141; border-radius: 6px; overflow: hidden; background: #1b1b1c; }
 .formula-editor-column { min-width: 0; display: grid; grid-template-rows: 35px minmax(0, 1fr); }
 .formula-editor-heading { min-width: 0; padding: 0 6px 0 11px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid #393939; color: #ccc; font-size: 10px; }
@@ -632,7 +638,7 @@ button { color: inherit; font: inherit; }
   .formula-dialog { max-height: calc(100vh - 16px); }
   .formula-workspace { grid-template-columns: 1fr; }
   .formula-help-panel { max-height: 180px; border-top: 1px solid #3b3b3b; border-left: 0; }
-  .formula-dialog-meta { grid-template-columns: 180px minmax(260px, 1fr); }
+  .formula-dialog-meta { grid-template-columns: 180px repeat(2, minmax(200px, 1fr)); }
   .workspace.formula-wiki-mode { grid-template-columns: 44px minmax(0, 1fr); }
   .formula-wiki-content { width: min(calc(100% - 28px), 900px); }
   .formula-wiki-hero { grid-template-columns: 1fr; }
@@ -641,6 +647,7 @@ button { color: inherit; font: inherit; }
 }
 
 @media (max-width: 620px) {
+  .formula-dialog-meta { grid-template-columns: 1fr; }
   .formula-wiki-content { width: calc(100% - 20px); padding-top: 14px; }
   .formula-wiki-header { padding: 0 8px; }
   .formula-wiki-hero { padding: 22px 19px; }
@@ -754,6 +761,9 @@ button { color: inherit; font: inherit; }
 .user-metric-grid article.error { border-color: #5f3833; }
 .user-metric-grid header { display: flex; align-items: center; justify-content: space-between; color: #92a1a9; font-size: 10px; }
 .user-metric-grid header svg { color: #d5ae3f; }
+.user-field-identity { min-width: 0; display: grid; gap: 2px; }
+.user-field-identity > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-field-identity small { color: #667984; font: 8px var(--font-geist-mono); }
 .user-metric-grid strong { overflow: hidden; color: #eefaf4; font: 500 clamp(25px, 2.5vw, 36px) var(--font-geist-sans); letter-spacing: -.035em; text-overflow: ellipsis; white-space: nowrap; }
 .user-metric-grid p, .user-list-grid p { margin: 0; display: flex; align-items: flex-start; gap: 6px; color: #e19384; font-size: 9px; line-height: 1.5; }
 .user-list-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }

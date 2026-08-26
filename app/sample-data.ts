@@ -1,4 +1,5 @@
 import type { FieldSet, ParsedWorkbook } from "./domain";
+import { createIntrinsicFields } from "./intrinsic-fields";
 
 const rawRows: Array<Array<string | number>> = [
   ["区域", "客户", "收入", "成本", "日期"],
@@ -50,6 +51,7 @@ export const starterFieldSet: FieldSet = {
   createdAt: 1787112000000,
   updatedAt: 1787112000000,
   fields: [
+    ...createIntrinsicFields("starter-sales-fields"),
     {
       id: "field-income",
       name: "income",

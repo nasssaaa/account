@@ -28,6 +28,8 @@ export interface FieldDefinition {
   name: string;
   type: FieldType;
   formula: string;
+  remark?: string;
+  intrinsic?: boolean;
   starred?: boolean;
 }
 

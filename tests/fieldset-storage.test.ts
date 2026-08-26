@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { FieldSet, ParsedWorkbook } from "../app/domain";
 import { collapseFieldSetVersions, toSavedWorkbookSummary } from "../app/fieldset-storage";
+import { ensureIntrinsicFields, INTRINSIC_FIELD_SPECS } from "../app/intrinsic-fields";
 
 function fieldSet(id: string, name: string, version: number, updatedAt: number): FieldSet {
   return { id, name, version, fields: [], createdAt: 1, updatedAt };
@@ -36,4 +37,36 @@ test("converts legacy full workbook records to lightweight summaries", () => {
     sheetCount: 2,
     updatedAt: 42,
   });
+});
+
+test("adds all intrinsic accounting fields to a field set with their fixed types and remarks", () => {
+  const normalized = ensureIntrinsicFields(fieldSet("finance", "财务", 1, 10));
+
+  assert.deepEqual(
+    normalized.fields.map(({ name, type, remark, intrinsic }) => ({ name, type, remark, intrinsic })),
+    INTRINSIC_FIELD_SPECS.map(({ name, type, remark }) => ({ name, type, remark, intrinsic: true })),
+  );
+  assert.equal(normalized.fields.find((field) => field.name === "gold_result")?.formula, "sum(gold)");
+  assert.equal(normalized.fields.find((field) => field.name === "money_end")?.formula, "money_start + money_result");
+});
+
+test("preserves existing intrinsic formulas and explicit remarks while repairing the required type", () => {
+  const source: FieldSet = {
+    ...fieldSet("finance", "财务", 1, 10),
+    fields: [{
+      id: "existing-gold",
+      name: "gold",
+      type: "number",
+      formula: "filter(F, value is number)",
+      remark: "自定义备注",
+    }],
+  };
+  const normalized = ensureIntrinsicFields(source);
+  const gold = normalized.fields.find((field) => field.name === "gold");
+
+  assert.equal(gold?.id, "existing-gold");
+  assert.equal(gold?.type, "list");
+  assert.equal(gold?.formula, "filter(F, value is number)");
+  assert.equal(gold?.remark, "自定义备注");
+  assert.equal(gold?.intrinsic, true);
 });

@@ -69,6 +69,7 @@ function exportResults(workbook: ParsedWorkbook, sheetName: string, fieldSet: Fi
     generatedAt: new Date().toISOString(),
     results: entries.map(({ field, result }) => ({
       name: field.name,
+      remark: field.remark || undefined,
       type: field.type,
       value: result?.value?.kind === "number" ? result.value.value : result?.value?.kind === "list" ? result.value.values : null,
       addresses: result?.value?.kind === "list" ? result.value.addresses : undefined,
@@ -292,7 +293,7 @@ export default function UserWorkbench() {
               <div className="user-results-heading"><div><span>关键结果</span><small>Number</small></div><p>根据当前工作表实时计算</p></div>
               <div className="user-metric-grid">
                 {numberEntries.map(({ field, result }) => <article key={field.id} className={`${field.starred ? "starred" : ""} ${result?.error ? "error" : ""}`}>
-                  <header><span>{field.name}</span>{field.starred && <Star size={14} fill="currentColor" />}</header>
+                  <header><span className="user-field-identity"><span>{field.remark || field.name}</span>{field.remark && <small>{field.name}</small>}</span>{field.starred && <Star size={14} fill="currentColor" />}</header>
                   {result?.error ? <p><AlertCircle size={14} /> {result.error}</p> : <strong>{result?.value?.kind === "number" ? formatNumber(result.value.value) : "—"}</strong>}
                 </article>)}
               </div>
@@ -302,7 +303,7 @@ export default function UserWorkbench() {
               <div className="user-results-heading"><div><span>明细列表</span><small>List</small></div><p>展示范围和部分元素预览</p></div>
               <div className="user-list-grid">
                 {listEntries.map(({ field, result }) => <article key={field.id} className={result?.error ? "error" : ""}>
-                  <header><div><span>{field.name}</span>{field.starred && <Star size={12} fill="currentColor" />}</div><strong>{result?.value?.kind === "list" ? `${result.value.values.length} 项` : "—"}</strong></header>
+                  <header><div><span className="user-field-identity"><span>{field.remark || field.name}</span>{field.remark && <small>{field.name}</small>}</span>{field.starred && <Star size={12} fill="currentColor" />}</div><strong>{result?.value?.kind === "list" ? `${result.value.values.length} 项` : "—"}</strong></header>
                   {result?.error ? <p><AlertCircle size={13} /> {result.error}</p> : <><code>{resultRange(result)}</code><div>{result?.value?.kind === "list" && result.value.values.slice(0, 4).map((value, index) => <span key={`${field.id}-${index}`}>{formatCell(value)}</span>)}</div></>}
                 </article>)}
               </div>

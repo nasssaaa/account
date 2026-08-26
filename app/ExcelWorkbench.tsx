@@ -31,6 +31,7 @@ import {
 import { columnToIndex, evaluateFieldSet, indexToColumn } from "./formula-engine";
 import FormulaEditor, { type FormulaEditorHandle } from "./FormulaEditor";
 import FormulaWiki from "./FormulaWiki";
+import { createIntrinsicFields, ensureIntrinsicFields, isIntrinsicField } from "./intrinsic-fields";
 import {
   diagnosticFromError, FORMULA_CONDITIONS, FORMULA_FUNCTIONS, syntaxDiagnostics,
   type FormulaEditorDiagnostic, type FormulaHelp,
@@ -38,8 +39,8 @@ import {
 import { sampleWorkbook, starterFieldSet } from "./sample-data";
 import { parseExcelFile } from "./workbook-parser";
 
-interface FieldDraft { name: string; type: FieldType; formula: string; }
-interface FieldDialogState { mode: "create" | "edit"; fieldId?: string; }
+interface FieldDraft { name: string; type: FieldType; formula: string; remark: string; }
+interface FieldDialogState { mode: "create" | "edit"; fieldId?: string; intrinsic?: boolean; }
 interface DraftFormulaPreview { formula: string; result?: FieldResult; error?: string; diagnostics: FormulaEditorDiagnostic[]; }
 type ExplorerMode = "workbook" | "fieldsets" | "formulas";
 type ActionMenu = "app" | "workbook";
@@ -51,7 +52,7 @@ type ContextTarget =
   | { kind: "field"; fieldId: string };
 interface ContextMenuState { x: number; y: number; target: ContextTarget; }
 interface ClickPulse { id: number; x: number; y: number; button: "left" | "right"; }
-const emptyDraft: FieldDraft = { name: "", type: "list", formula: "" };
+const emptyDraft: FieldDraft = { name: "", type: "list", formula: "", remark: "" };
 const defaultViewPreferences: ViewPreferences = { clickEffects: true, compactGrid: false, fillBlankGrid: true };
 
 function makeId(prefix: string): string { return `${prefix}-${crypto.randomUUID()}`; }
@@ -217,6 +218,10 @@ export default function ExcelWorkbench() {
   useEffect(() => {
     if (!dialog) return;
     const frame = window.requestAnimationFrame(() => {
+      if (dialog.intrinsic) {
+        formulaEditorRef.current?.focus();
+        return;
+      }
       fieldNameInputRef.current?.focus();
       fieldNameInputRef.current?.select();
     });
@@ -226,6 +231,7 @@ export default function ExcelWorkbench() {
   useEffect(() => {
     if (!dialog) return;
     const switchFieldType = (event: KeyboardEvent) => {
+      if (dialog.intrinsic) return;
       if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       const type = event.code === "Digit1" ? "list" : event.code === "Digit2" ? "number" : null;
       if (!type) return;
@@ -436,7 +442,7 @@ export default function ExcelWorkbench() {
         : result?.value?.kind === "number" ? formatNumber(result.value.value)
           : result?.value?.kind === "list" ? `${result.value.addresses.length} 个单元格`
             : "尚未计算";
-      return { name: field.name, type: field.type, formula: field.formula, preview };
+      return { name: field.name, type: field.type, formula: field.formula, remark: field.remark, preview };
     }) ?? [], [activeFieldSet, dialog?.fieldId, results]);
   const formulaColumns = useMemo(
     () => Array.from({ length: Math.max(1, boundSheet.colCount) }, (_, column) => indexToColumn(column)),
@@ -454,6 +460,8 @@ export default function ExcelWorkbench() {
       name: validName ? requestedName : "__formula_preview__",
       type: deferredDraft.type,
       formula,
+      remark: deferredDraft.remark.trim(),
+      intrinsic: dialog.intrinsic,
     };
     const fields = dialog.mode === "edit"
       ? activeFieldSet.fields.map((field) => field.id === dialog.fieldId ? previewField : field)
@@ -762,9 +770,9 @@ export default function ExcelWorkbench() {
     setDialog({ mode: "create" });
   };
   const openEditField = (field: FieldDefinition) => {
-    setDraft({ name: field.name, type: field.type, formula: field.formula });
+    setDraft({ name: field.name, type: field.type, formula: field.formula, remark: field.remark ?? "" });
     setFormulaContextHelp(null);
-    setDialog({ mode: "edit", fieldId: field.id });
+    setDialog({ mode: "edit", fieldId: field.id, intrinsic: isIntrinsicField(field) });
   };
 
   const previewListField = (field: FieldDefinition) => {
@@ -803,8 +811,11 @@ export default function ExcelWorkbench() {
 
   const submitField = async () => {
     if (!activeFieldSet) return;
-    const name = draft.name.trim();
+    const editedField = dialog?.mode === "edit" ? activeFieldSet.fields.find((field) => field.id === dialog.fieldId) : undefined;
+    const name = dialog?.intrinsic && editedField ? editedField.name : draft.name.trim();
+    const type = dialog?.intrinsic && editedField ? editedField.type : draft.type;
     const formula = draft.formula.trim();
+    const remark = draft.remark.trim();
     if (!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(name)) {
       setNotice({ kind: "error", text: "字段名只能包含文字、数字和下划线，且不能以数字开头" });
       return;
@@ -815,13 +826,18 @@ export default function ExcelWorkbench() {
       return;
     }
     const fields = dialog?.mode === "edit"
-      ? activeFieldSet.fields.map((field) => field.id === dialog.fieldId ? { ...field, ...draft, name, formula } : field)
-      : [...activeFieldSet.fields, { id: makeId("field"), ...draft, name, formula }];
+      ? activeFieldSet.fields.map((field) => field.id === dialog.fieldId ? { ...field, ...draft, name, type, formula, remark } : field)
+      : [...activeFieldSet.fields, { id: makeId("field"), ...draft, name, type, formula, remark }];
     await saveActiveFieldSet(fields);
     setDialog(null);
   };
 
   const deleteField = async (fieldId: string) => {
+    const field = activeFieldSet?.fields.find((item) => item.id === fieldId);
+    if (field && isIntrinsicField(field)) {
+      setNotice({ kind: "error", text: `${field.name} 是字段集固有字段，不能删除` });
+      return;
+    }
     if (previewedListFieldId === fieldId) setPreviewedListFieldId(null);
     if (activeFieldSet) await saveActiveFieldSet(activeFieldSet.fields.filter((field) => field.id !== fieldId));
   };
@@ -841,7 +857,8 @@ export default function ExcelWorkbench() {
       return;
     }
     const now = Date.now();
-    const fieldSet: FieldSet = { id: makeId("fieldset"), name, version: 1, fields: [], createdAt: now, updatedAt: now };
+    const id = makeId("fieldset");
+    const fieldSet: FieldSet = { id, name, version: 1, fields: createIntrinsicFields(id), createdAt: now, updatedAt: now };
     setFieldSets((current) => [fieldSet, ...current]);
     setActiveFieldSetId(fieldSet.id);
     setFieldSetName("");
@@ -888,12 +905,12 @@ export default function ExcelWorkbench() {
       if (!imported.name || !Array.isArray(imported.fields)) throw new Error("不是有效的字段集文件");
       const now = Date.now();
       const importedName = uniqueFieldSetName(`${imported.name}（导入）`, fieldSets);
-      const next: FieldSet = {
+      const next = ensureIntrinsicFields({
         ...imported,
         id: makeId("fieldset"), name: importedName, version: 1,
         fields: imported.fields.map((field) => ({ ...field, id: makeId("field") })),
         createdAt: now, updatedAt: now,
-      };
+      });
       setFieldSets((current) => [next, ...current]);
       setActiveFieldSetId(next.id);
       await persistFieldSet(next);
@@ -992,6 +1009,7 @@ export default function ExcelWorkbench() {
       name: uniqueFieldName(`${type}_${address.toLowerCase()}`),
       type,
       formula: type === "list" ? `${address}:${address}` : address,
+      remark: "",
     });
     setDialog({ mode: "create" });
     setContextMenu(null);
@@ -999,7 +1017,7 @@ export default function ExcelWorkbench() {
 
   const openListFromSelection = () => {
     const suffix = selectedRangeAddress.toLowerCase().replace(":", "_");
-    setDraft({ name: uniqueFieldName(`list_${suffix}`), type: "list", formula: selectedRangeAddress });
+    setDraft({ name: uniqueFieldName(`list_${suffix}`), type: "list", formula: selectedRangeAddress, remark: "" });
     setDialog({ mode: "create" });
     setContextMenu(null);
   };
@@ -1009,6 +1027,7 @@ export default function ExcelWorkbench() {
       name: uniqueFieldName(`${field.name}_result`),
       type: "number",
       formula: field.type === "list" ? `sum(${field.name})` : field.name,
+      remark: field.remark ? `${field.remark}结果` : "",
     });
     setDialog({ mode: "create" });
     setContextMenu(null);
@@ -1276,7 +1295,7 @@ export default function ExcelWorkbench() {
               return (
                 <article key={field.id} data-field-id={field.id} className={`field-card ${field.starred ? "starred" : ""} ${field.type === "number" && !result?.error ? "result-card" : ""} ${result?.error ? "field-error" : ""} ${previewedListFieldId === field.id ? "previewing-list" : ""} ${comparison ? `comparison-${comparison.status}` : ""}`}>
                   <button className="field-interaction-layer" aria-label={field.type === "list" ? `单击显示 ${field.name} 的单元格范围，双击编辑` : `双击编辑 ${field.name}`} onClick={field.type === "list" ? () => previewListField(field) : undefined} onDoubleClick={() => openEditField(field)} />
-                  <div className="field-title"><span className={`type-pill ${field.type}`}>{field.type.toUpperCase()}</span><span className="field-name">{field.name}</span>{comparison && <span className={`comparison-badge ${comparison.status}`}>{comparison.status === "equal" ? "一致" : comparison.status === "different" ? "不同" : "异常"}</span>}<button className={`field-star ${field.starred ? "active" : ""}`} aria-label={field.starred ? `取消 ${field.name} 的星标` : `标星并置顶 ${field.name}`} aria-pressed={Boolean(field.starred)} title={field.starred ? "取消星标" : "标星并置顶"} onClick={() => void toggleFieldStar(field)} onDoubleClick={(event) => event.stopPropagation()}><Star size={13} fill={field.starred ? "currentColor" : "none"} /></button><button className="field-delete" aria-label={`删除 ${field.name}`} onClick={() => void deleteField(field.id)} onDoubleClick={(event) => event.stopPropagation()}><Trash2 size={13} /></button></div>
+                  <div className="field-title"><span className={`type-pill ${field.type}`}>{field.type.toUpperCase()}</span><span className="field-identity"><span className="field-name">{field.name}</span>{field.remark && <small title={field.remark}>{field.remark}</small>}</span>{isIntrinsicField(field) && <span className="intrinsic-badge">固有</span>}{comparison && <span className={`comparison-badge ${comparison.status}`}>{comparison.status === "equal" ? "一致" : comparison.status === "different" ? "不同" : "异常"}</span>}<button className={`field-star ${field.starred ? "active" : ""}`} aria-label={field.starred ? `取消 ${field.name} 的星标` : `标星并置顶 ${field.name}`} aria-pressed={Boolean(field.starred)} title={field.starred ? "取消星标" : "标星并置顶"} onClick={() => void toggleFieldStar(field)} onDoubleClick={(event) => event.stopPropagation()}><Star size={13} fill={field.starred ? "currentColor" : "none"} /></button>{!isIntrinsicField(field) && <button className="field-delete" aria-label={`删除 ${field.name}`} onClick={() => void deleteField(field.id)} onDoubleClick={(event) => event.stopPropagation()}><Trash2 size={13} /></button>}</div>
                   <div className="formula-preview"><code>{field.formula}</code></div>
                   {result?.error ? <div className="field-error-message"><AlertCircle size={12} /> {result.error}</div>
                     : result?.value?.kind === "list" ? <div className="field-result"><span>{result.value.addresses.length} 个单元格</span><strong>{result.value.addresses.length ? `${result.value.addresses[0]}:${result.value.addresses.at(-1)}` : "空列表"}</strong></div>
@@ -1341,7 +1360,7 @@ export default function ExcelWorkbench() {
             <button role="menuitem" onClick={() => { void copyText(contextField.formula, `已复制 ${contextField.name} 的公式`); setContextMenu(null); }}><Clipboard size={14} /><span>复制计算公式</span></button>
             <button role="menuitem" onClick={() => openNumberFromField(contextField)}><FunctionSquare size={14} /><span>基于此字段新建 Number</span></button>
             <div className="context-separator" />
-            <button className="danger" role="menuitem" onClick={() => { void deleteField(contextField.id); setContextMenu(null); }}><Trash2 size={14} /><span>删除字段</span></button>
+            {!isIntrinsicField(contextField) && <button className="danger" role="menuitem" onClick={() => { void deleteField(contextField.id); setContextMenu(null); }}><Trash2 size={14} /><span>删除字段</span></button>}
           </>}
 
           {contextMenu.target.kind === "workspace" && <>
@@ -1391,8 +1410,8 @@ export default function ExcelWorkbench() {
           <header><div><span className="eyebrow">{dialog.mode === "create" ? "新建字段" : "编辑字段"}</span><h2 id="field-dialog-title">公式编辑器</h2></div><button aria-label="关闭" onClick={() => setDialog(null)}><X size={18} /></button></header>
 
           <div className="formula-dialog-meta">
-            <div className="field-type-control"><span>字段类型</span><div className="segmented" role="group" aria-label="字段类型"><button aria-keyshortcuts="Alt+1" title="切换为 List（Alt+1）" className={draft.type === "list" ? "active" : ""} onClick={() => { setFormulaContextHelp(null); setDraft((current) => ({ ...current, type: "list" })); }}><span>List</span><kbd>Alt+1</kbd></button><button aria-keyshortcuts="Alt+2" title="切换为 Number（Alt+2）" className={draft.type === "number" ? "active" : ""} onClick={() => { setFormulaContextHelp(null); setDraft((current) => ({ ...current, type: "number" })); }}><span>Number</span><kbd>Alt+2</kbd></button></div></div>
-            <label>字段名称<input ref={fieldNameInputRef} aria-keyshortcuts="Control+S Meta+S" value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} onKeyDown={(event) => {
+            <div className="field-type-control"><span>字段类型{dialog.intrinsic && <small>（固有字段固定）</small>}</span><div className="segmented" role="group" aria-label="字段类型"><button disabled={dialog.intrinsic} aria-keyshortcuts="Alt+1" title={dialog.intrinsic ? "固有字段类型不可修改" : "切换为 List（Alt+1）"} className={draft.type === "list" ? "active" : ""} onClick={() => { setFormulaContextHelp(null); setDraft((current) => ({ ...current, type: "list" })); }}><span>List</span><kbd>Alt+1</kbd></button><button disabled={dialog.intrinsic} aria-keyshortcuts="Alt+2" title={dialog.intrinsic ? "固有字段类型不可修改" : "切换为 Number（Alt+2）"} className={draft.type === "number" ? "active" : ""} onClick={() => { setFormulaContextHelp(null); setDraft((current) => ({ ...current, type: "number" })); }}><span>Number</span><kbd>Alt+2</kbd></button></div></div>
+            <label>字段名称<input ref={fieldNameInputRef} disabled={dialog.intrinsic} aria-keyshortcuts="Control+S Meta+S" value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} onKeyDown={(event) => {
               if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
                 event.preventDefault();
                 event.stopPropagation();
@@ -1404,6 +1423,13 @@ export default function ExcelWorkbench() {
                 formulaEditorRef.current?.focus();
               }
             }} placeholder={draft.type === "list" ? "例如 income" : "例如 total"} />{draftNameError && <small className="field-name-error"><AlertCircle size={12} /> {draftNameError}</small>}</label>
+            <label>备注名（选填）<input aria-keyshortcuts="Control+S Meta+S" value={draft.remark} onChange={(event) => setDraft((current) => ({ ...current, remark: event.target.value }))} onKeyDown={(event) => {
+              if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+                event.preventDefault();
+                event.stopPropagation();
+                if (canSubmitDraft) void submitField();
+              }
+            }} placeholder="例如：金期初额" maxLength={80} /><small className="field-remark-hint">用于界面说明，不参与公式引用</small></label>
           </div>
 
           <div className="formula-workspace">

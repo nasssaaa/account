@@ -1,5 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import type { FieldSet, ParsedWorkbook } from "./domain";
+import { ensureIntrinsicFields } from "./intrinsic-fields";
 
 export interface SavedWorkbookRecord {
   id: string;
@@ -199,20 +200,22 @@ export async function loadFieldSets(): Promise<FieldSet[]> {
   for (const id of collapsed.obsoleteIds) {
     await apiRequest(`/fieldsets/${encodeURIComponent(id)}`, { method: "DELETE" });
   }
-  for (const fieldSet of collapsed.fieldSets) {
+  const normalizedFieldSets = collapsed.fieldSets.map(ensureIntrinsicFields);
+  for (const fieldSet of normalizedFieldSets) {
     await apiRequest(`/fieldsets/${encodeURIComponent(fieldSet.id)}`, { method: "PUT", ...jsonBody(fieldSet) });
   }
-  return collapsed.fieldSets;
+  return normalizedFieldSets;
 }
 
 export async function loadPublicFieldSets(): Promise<FieldSet[]> {
   const fieldSets = await apiRequest<FieldSet[]>("/public/fieldsets");
-  return collapseFieldSetVersions(fieldSets).fieldSets;
+  return collapseFieldSetVersions(fieldSets).fieldSets.map(ensureIntrinsicFields);
 }
 
 export async function persistFieldSet(fieldSet: FieldSet): Promise<void> {
   await ensureFileStorageReady();
-  await apiRequest(`/fieldsets/${encodeURIComponent(fieldSet.id)}`, { method: "PUT", ...jsonBody(fieldSet) });
+  const normalized = ensureIntrinsicFields(fieldSet);
+  await apiRequest(`/fieldsets/${encodeURIComponent(normalized.id)}`, { method: "PUT", ...jsonBody(normalized) });
 }
 
 export async function removeFieldSet(id: string): Promise<void> {

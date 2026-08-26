@@ -104,6 +104,7 @@ export function buildComparisonExportData(input: ComparisonExportInput): Compari
     const comparison = input.comparisons.get(field.id);
     return {
       字段名: field.name,
+      备注名: field.remark ?? "",
       类型: field.type === "list" ? "List" : "Number",
       状态: statusText(comparison),
       "当前值/数量": resultValue(comparison, "primary"),
@@ -192,7 +193,7 @@ export async function downloadComparisonExcel(input: ComparisonExportInput): Pro
   const fieldSheet = XLSX.utils.json_to_sheet(data.fieldRows);
   overviewSheet["!cols"] = [{ wch: 18 }, { wch: 42 }];
   fieldSheet["!cols"] = [
-    { wch: 22 }, { wch: 10 }, { wch: 12 }, { wch: 16 }, { wch: 16 },
+    { wch: 22 }, { wch: 22 }, { wch: 10 }, { wch: 12 }, { wch: 16 }, { wch: 16 },
     { wch: 16 }, { wch: 14 }, { wch: 14 }, { wch: 40 },
   ];
   XLSX.utils.book_append_sheet(workbook, overviewSheet, "对比概览");

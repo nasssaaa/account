@@ -18,6 +18,7 @@ interface FormulaFieldSuggestion {
   name: string;
   type: FieldType;
   formula: string;
+  remark?: string;
   preview: string;
 }
 
@@ -45,7 +46,7 @@ function fieldHelp(field: FormulaFieldSuggestion): FormulaHelp {
   return {
     name: field.name,
     signature: `${field.name}: ${field.type.toUpperCase()}`,
-    description: field.formula,
+    description: field.remark ? `${field.remark} · ${field.formula}` : field.formula,
     detail: field.preview,
     returns: field.type === "list" ? "List" : "Number",
   };
@@ -445,7 +446,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               });
             }
             for (const field of current.fields.filter((item) => item.type === suggestionType)) {
-              suggestions.push({ label: field.name, kind: monaco.languages.CompletionItemKind.Variable, insertText: field.name, detail: `${suggestionType.toUpperCase()} · ${field.preview}`, documentation: field.formula, sortText: rankedSortText("field", field.name, "0_field"), range });
+              suggestions.push({ label: field.name, kind: monaco.languages.CompletionItemKind.Variable, insertText: field.name, detail: `${suggestionType.toUpperCase()}${field.remark ? ` · ${field.remark}` : ""} · ${field.preview}`, documentation: field.formula, sortText: rankedSortText("field", field.name, "0_field"), range });
             }
             if (suggestionType === "list") {
               suggestions.push({ label: "[]", kind: monaco.languages.CompletionItemKind.Snippet, insertText: listLiteralSnippet, insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet, detail: "List 字面量，可组合单元格、范围和 List 字段；留空即为空列表", sortText: staticSortText("[]", "0_list_literal"), range });
@@ -484,7 +485,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               ? current.fields.filter((field) => field.type === "list")
               : current.fieldType === "number" ? current.fields : [];
             for (const field of fieldCandidates) {
-              suggestions.push({ label: field.name, kind: monaco.languages.CompletionItemKind.Variable, insertText: field.name, detail: `${field.type.toUpperCase()} · ${field.preview}`, documentation: field.formula, sortText: rankedSortText("field", field.name, "1_field"), filterText: listArgumentContext ? `list ${field.name}` : field.name, range });
+              suggestions.push({ label: field.name, kind: monaco.languages.CompletionItemKind.Variable, insertText: field.name, detail: `${field.type.toUpperCase()}${field.remark ? ` · ${field.remark}` : ""} · ${field.preview}`, documentation: field.formula, sortText: rankedSortText("field", field.name, "1_field"), filterText: listArgumentContext ? `list ${field.name}` : field.name, range });
             }
             if (current.fieldType === "list" || listArgumentContext) {
               suggestions.push({ label: "[]", kind: monaco.languages.CompletionItemKind.Snippet, insertText: listLiteralSnippet, insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet, detail: "List 字面量，可组合单元格、范围和 List 字段；[] 表示空列表", sortText: staticSortText("[]", "0_list_literal"), range });

@@ -5,6 +5,7 @@ export type FieldComparisonStatus = "equal" | "different" | "error";
 export interface FieldComparisonOptions {
   listDecimalPlaces?: number;
   listTolerance?: number;
+  numberDecimalPlaces?: number;
   comparisonFields?: readonly FieldDefinition[];
 }
 
@@ -234,13 +235,30 @@ function compareList(
   };
 }
 
-function compareNumber(field: FieldDefinition, primaryResult: FieldResult, comparisonResult: FieldResult): FieldComparison {
+function compareNumber(
+  field: FieldDefinition,
+  primaryResult: FieldResult,
+  comparisonResult: FieldResult,
+  decimalPlaces?: number,
+): FieldComparison {
   const primary = primaryResult.value;
   const comparison = comparisonResult.value;
   if (primary?.kind !== "number" || comparison?.kind !== "number") {
     return errorComparison(field, primaryResult, comparisonResult, "字段没有返回可比较的 Number");
   }
-  const equal = numbersEqual(primary.value, comparison.value);
+  const primaryComparable = primary.value === null || decimalPlaces === undefined
+    ? primary.value
+    : roundedListNumber(primary.value, decimalPlaces);
+  const comparisonComparable = comparison.value === null || decimalPlaces === undefined
+    ? comparison.value
+    : roundedListNumber(comparison.value, decimalPlaces);
+  const equal = numbersEqual(primaryComparable, comparisonComparable);
+  const rawDelta = primaryComparable === null || comparisonComparable === null
+    ? null
+    : primaryComparable - comparisonComparable;
+  const numberDelta = rawDelta === null || decimalPlaces === undefined
+    ? rawDelta
+    : roundedListNumber(rawDelta, decimalPlaces);
   return {
     fieldId: field.id,
     fieldName: field.name,
@@ -252,7 +270,7 @@ function compareNumber(field: FieldDefinition, primaryResult: FieldResult, compa
     primaryMatched: [],
     primaryOnly: [],
     comparisonOnly: [],
-    numberDelta: primary.value === null || comparison.value === null ? null : primary.value - comparison.value,
+    numberDelta,
   };
 }
 
@@ -265,6 +283,9 @@ export function compareFieldResults(
   const comparisons = new Map<string, FieldComparison>();
   const listDecimalPlaces = normalizedDecimalPlaces(options.listDecimalPlaces);
   const listTolerance = normalizedTolerance(options.listTolerance);
+  const numberDecimalPlaces = options.numberDecimalPlaces === undefined
+    ? undefined
+    : normalizedDecimalPlaces(options.numberDecimalPlaces);
   const comparisonFieldsByKey = options.comparisonFields
     ? new Map(options.comparisonFields.map((field) => [comparableFieldKey(field), field]))
     : null;
@@ -293,7 +314,7 @@ export function compareFieldResults(
     }
     comparisons.set(field.id, field.type === "list"
       ? compareList(field, primaryResult, comparisonResult, listDecimalPlaces, listTolerance)
-      : compareNumber(field, primaryResult, comparisonResult));
+      : compareNumber(field, primaryResult, comparisonResult, numberDecimalPlaces));
   }
   return comparisons;
 }

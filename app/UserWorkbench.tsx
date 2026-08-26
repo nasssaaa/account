@@ -54,9 +54,9 @@ function emptySelection(): SideSelection {
   return { workbookId: "", fieldSetId: "", sheetId: "", automatic: false };
 }
 
-function formatNumber(value: number | null | undefined): string {
+function formatNumber(value: number | null | undefined, maximumFractionDigits = 6): string {
   if (value === null || value === undefined) return "—";
-  return new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 6 }).format(value);
+  return new Intl.NumberFormat("zh-CN", { maximumFractionDigits }).format(value);
 }
 
 function comparisonStatusText(status: FieldComparison["status"] | undefined): string {
@@ -166,6 +166,7 @@ export default function UserWorkbench() {
       comparisonFields: comparisonIntrinsicFields,
       listDecimalPlaces: decimalPlaces,
       listTolerance: tolerance,
+      numberDecimalPlaces: decimalPlaces,
     })
     : new Map<string, FieldComparison>();
   const entries: ComparisonEntry[] = orderFieldsForDisplay(primaryIntrinsicFields)
@@ -253,6 +254,7 @@ export default function UserWorkbench() {
         comparisonFieldSetName: comparisonFieldSet.name,
         listDecimalPlaces: decimalPlaces,
         listTolerance: tolerance,
+        numberDecimalPlaces: decimalPlaces,
         fields: primaryIntrinsicFields,
         comparisons,
       });
@@ -306,10 +308,10 @@ export default function UserWorkbench() {
         </div>
 
         <section className="user-compare-settings">
-          <div className="user-section-title"><span>List 匹配设置</span></div>
+          <div className="user-section-title"><span>数值匹配设置</span></div>
           <label><span>四舍五入精度</span><select value={decimalPlaces} onChange={(event) => setDecimalPlaces(Number(event.target.value))}>{Array.from({ length: 9 }, (_, value) => <option key={value} value={value}>{value === 0 ? "整数" : `${value} 位小数`}</option>)}</select></label>
           <label><span>容许误差</span><input type="number" min="0" step="0.01" value={toleranceInput} onChange={(event) => setToleranceInput(event.target.value)} /></label>
-          <small>依次使用：精确匹配 → 四舍五入匹配 → 容许误差匹配（±{tolerance}）</small>
+          <small>Number 按所选精度比较；List 依次使用：精确 → 四舍五入 → 容许误差（±{tolerance}）</small>
         </section>
         {workbooks.length > 0 && <button className="user-reset" onClick={clearWorkbooks}><RotateCcw size={13} /> 清空已导入文件</button>}
       </aside>
@@ -341,8 +343,8 @@ export default function UserWorkbench() {
                 return <article key={field.id} className={`user-comparison-card ${comparison?.status ?? "error"}`}>
                   <header><div><span className={`type-pill ${field.type}`}>{field.type.toUpperCase()}</span><strong>{field.remark || field.name}</strong>{field.remark && <small>{field.name}</small>}</div><em>{comparisonStatusText(comparison?.status)}</em></header>
                   {comparison?.error ? <p><AlertCircle size={13} /> {comparison.error}</p> : <>
-                    <div className="user-comparison-values"><span><small>本表</small><strong>{primaryValue?.kind === "number" ? formatNumber(primaryValue.value) : primaryValue?.kind === "list" ? `${primaryValue.values.length} 项` : "—"}</strong></span><ArrowLeftRight size={14} /><span><small>对方表</small><strong>{otherValue?.kind === "number" ? formatNumber(otherValue.value) : otherValue?.kind === "list" ? `${otherValue.values.length} 项` : "—"}</strong></span></div>
-                    {field.type === "number" ? <footer>差值（本表 − 对方表）：<strong>{formatNumber(comparison?.numberDelta)}</strong></footer> : <footer><span>精确 {exact}</span><span>四舍五入 {rounded}</span><span>误差匹配 {tolerated}</span><span className={comparison?.primaryOnly.length ? "has-difference" : ""}>仅 {primaryFieldSet?.name} {comparison?.primaryOnly.length ?? 0}</span><span className={comparison?.comparisonOnly.length ? "has-difference" : ""}>仅 {comparisonFieldSet?.name} {comparison?.comparisonOnly.length ?? 0}</span></footer>}
+                    <div className="user-comparison-values"><span><small>本表</small><strong>{primaryValue?.kind === "number" ? formatNumber(primaryValue.value, decimalPlaces) : primaryValue?.kind === "list" ? `${primaryValue.values.length} 项` : "—"}</strong></span><ArrowLeftRight size={14} /><span><small>对方表</small><strong>{otherValue?.kind === "number" ? formatNumber(otherValue.value, decimalPlaces) : otherValue?.kind === "list" ? `${otherValue.values.length} 项` : "—"}</strong></span></div>
+                    {field.type === "number" ? <footer>差值（本表 − 对方表）：<strong>{formatNumber(comparison?.numberDelta, decimalPlaces)}</strong></footer> : <footer><span>精确 {exact}</span><span>四舍五入 {rounded}</span><span>误差匹配 {tolerated}</span><span className={comparison?.primaryOnly.length ? "has-difference" : ""}>仅 {primaryFieldSet?.name} {comparison?.primaryOnly.length ?? 0}</span><span className={comparison?.comparisonOnly.length ? "has-difference" : ""}>仅 {comparisonFieldSet?.name} {comparison?.comparisonOnly.length ?? 0}</span></footer>}
                   </>}
                 </article>;
               })}

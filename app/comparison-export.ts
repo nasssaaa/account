@@ -12,6 +12,7 @@ export interface ComparisonExportInput {
   comparisonFieldSetName: string;
   listDecimalPlaces: number;
   listTolerance: number;
+  numberDecimalPlaces?: number;
   fields: readonly FieldDefinition[];
   comparisons: ReadonlyMap<string, FieldComparison>;
   generatedAt?: Date;
@@ -97,10 +98,22 @@ function sourceRowNumber(address: string): string | number {
   return match ? Number(match[1]) : "";
 }
 
-function resultValue(comparison: FieldComparison | undefined, side: "primary" | "comparison"): string | number {
+function resultValue(
+  comparison: FieldComparison | undefined,
+  side: "primary" | "comparison",
+  decimalPlaces?: number,
+): string | number {
   const result = side === "primary" ? comparison?.primaryResult : comparison?.comparisonResult;
   if (result?.value?.kind === "list") return result.value.values.length;
-  if (result?.value?.kind === "number") return result.value.value ?? "";
+  if (result?.value?.kind === "number") {
+    if (result.value.value === null) return "";
+    if (decimalPlaces === undefined) return result.value.value;
+    const normalizedPlaces = Math.max(0, Math.min(8, Math.trunc(decimalPlaces)));
+    const factor = 10 ** normalizedPlaces;
+    const scaled = Math.abs(result.value.value) * factor;
+    const rounded = Math.sign(result.value.value) * Math.round(scaled + Number.EPSILON * Math.max(1, scaled)) / factor;
+    return Object.is(rounded, -0) ? 0 : rounded;
+  }
   return "";
 }
 
@@ -155,6 +168,7 @@ export function buildComparisonExportData(input: ComparisonExportInput): Compari
     ["对方工作表", input.comparisonSheetName],
     ["对方使用的字段集", input.comparisonFieldSetName],
     ["列表数字保留位数", input.listDecimalPlaces === 0 ? "整数" : `${input.listDecimalPlaces} 位小数`],
+    ["数值字段保留位数", input.numberDecimalPlaces === undefined ? "原始精度" : input.numberDecimalPlaces === 0 ? "整数" : `${input.numberDecimalPlaces} 位小数`],
     ["允许相差", `±${input.listTolerance}`],
     ["字段总数", input.comparisons.size],
     ["一致字段", equal],
@@ -169,8 +183,8 @@ export function buildComparisonExportData(input: ComparisonExportInput): Compari
       备注: field.remark ?? "",
       类型: field.type === "list" ? "列表" : "数值",
       状态: statusText(comparison),
-      本表结果: resultValue(comparison, "primary"),
-      对方表结果: resultValue(comparison, "comparison"),
+      本表结果: resultValue(comparison, "primary", input.numberDecimalPlaces),
+      对方表结果: resultValue(comparison, "comparison", input.numberDecimalPlaces),
       数值差: comparison?.fieldType === "number" && comparison.numberDelta !== undefined
         ? comparison.numberDelta ?? ""
         : "",

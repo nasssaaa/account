@@ -198,6 +198,28 @@ test("Number comparison tolerates ordinary floating-point noise", () => {
   assert.equal(result?.status, "equal");
 });
 
+test("Number comparison uses the selected rounding precision for status and delta", () => {
+  const result = compareFieldResults(
+    [numberField],
+    new Map([["number", number(45.1600004)]]),
+    new Map([["number", number(45.1599996)]]),
+    { numberDecimalPlaces: 2 },
+  ).get("number");
+  assert.equal(result?.status, "equal");
+  assert.equal(result?.numberDelta, 0);
+});
+
+test("Number comparison remains different when rounded values differ", () => {
+  const result = compareFieldResults(
+    [numberField],
+    new Map([["number", number(45.14)]]),
+    new Map([["number", number(45.16)]]),
+    { numberDecimalPlaces: 2 },
+  ).get("number");
+  assert.equal(result?.status, "different");
+  assert.equal(result?.numberDelta, -0.02);
+});
+
 test("calculation errors are shown as unavailable comparisons", () => {
   const result = compareFieldResults(
     [numberField],

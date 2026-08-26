@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { FieldSet, ParsedWorkbook } from "../app/domain";
 import { collapseFieldSetVersions, toSavedWorkbookSummary } from "../app/fieldset-storage";
-import { ensureIntrinsicFields, INTRINSIC_FIELD_SPECS } from "../app/intrinsic-fields";
+import { ensureIntrinsicFields, INTRINSIC_FIELD_SPECS, intrinsicFieldsForComparison } from "../app/intrinsic-fields";
 
 function fieldSet(id: string, name: string, version: number, updatedAt: number): FieldSet {
   return { id, name, version, fields: [], createdAt: 1, updatedAt };
@@ -49,6 +49,20 @@ test("adds all intrinsic accounting fields to a field set with their fixed types
   assert.equal(normalized.fields.find((field) => field.name === "gold_result")?.formula, "sum(gold)");
   assert.equal(normalized.fields.find((field) => field.name === "gold_end")?.formula, "gold_start+gold_result");
   assert.equal(normalized.fields.find((field) => field.name === "money_end")?.formula, "money_start+money_result");
+});
+
+test("user comparison selects only the eight intrinsic accounting fields", () => {
+  const normalized = ensureIntrinsicFields({
+    ...fieldSet("finance", "财务", 1, 10),
+    fields: [
+      { id: "custom-list", name: "gold_1", type: "list", formula: "A1:A3" },
+      { id: "custom-number", name: "check_total", type: "number", formula: "1" },
+    ],
+  });
+
+  const comparisonFields = intrinsicFieldsForComparison(normalized.fields);
+  assert.equal(comparisonFields.length, 8);
+  assert.deepEqual(comparisonFields.map((field) => field.name), INTRINSIC_FIELD_SPECS.map((field) => field.name));
 });
 
 test("preserves existing intrinsic formulas while restoring the fixed type and remark", () => {

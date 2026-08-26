@@ -28,6 +28,10 @@ export function isIntrinsicField(field: Pick<FieldDefinition, "name" | "intrinsi
   return field.intrinsic === true || intrinsicFieldNames.has(field.name);
 }
 
+export function intrinsicFieldsForComparison(fields: readonly FieldDefinition[]): FieldDefinition[] {
+  return fields.filter(isIntrinsicField);
+}
+
 export function createIntrinsicFields(fieldSetId: string): FieldDefinition[] {
   return INTRINSIC_FIELD_SPECS.map((field) => ({
     id: intrinsicFieldId(fieldSetId, field.name),

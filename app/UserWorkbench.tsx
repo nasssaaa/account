@@ -12,7 +12,7 @@ import { orderFieldsForDisplay } from "./field-order";
 import { matchFieldSetByTableName } from "./field-set-matching";
 import { loadPublicFieldSets } from "./fieldset-storage";
 import { evaluateFieldSet, indexToColumn } from "./formula-engine";
-import { sampleWorkbook, starterFieldSet } from "./sample-data";
+import { intrinsicFieldsForComparison } from "./intrinsic-fields";
 import { defaultUiZoom, nextUiZoom, uiZoomScale, uiZoomShortcutDirection } from "./ui-zoom";
 import { parseExcelFile } from "./workbook-parser";
 
@@ -97,13 +97,12 @@ function WorkbookPreview({ label, workbook, sheet, marks }: { label: string; wor
 }
 
 export default function UserWorkbench() {
-  const [workbooks, setWorkbooks] = useState<ParsedWorkbook[]>([sampleWorkbook]);
-  const [fieldSets, setFieldSets] = useState<FieldSet[]>([starterFieldSet]);
-  const [primarySelection, setPrimarySelection] = useState<SideSelection>(() => automaticSelection(sampleWorkbook, [starterFieldSet], starterFieldSet.id));
-  const [comparisonSelection, setComparisonSelection] = useState<SideSelection>(() => automaticSelection(sampleWorkbook, [starterFieldSet], starterFieldSet.id));
+  const [workbooks, setWorkbooks] = useState<ParsedWorkbook[]>([]);
+  const [fieldSets, setFieldSets] = useState<FieldSet[]>([]);
+  const [primarySelection, setPrimarySelection] = useState<SideSelection>(emptySelection);
+  const [comparisonSelection, setComparisonSelection] = useState<SideSelection>(emptySelection);
   const [decimalPlaces, setDecimalPlaces] = useState(2);
   const [toleranceInput, setToleranceInput] = useState("1");
-  const [isDemo, setIsDemo] = useState(true);
   const [isImporting, setIsImporting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [importProgress, setImportProgress] = useState<{ current: number; total: number } | null>(null);
@@ -143,7 +142,7 @@ export default function UserWorkbench() {
       setPrimarySelection(reconcile);
       setComparisonSelection(reconcile);
     }).catch(() => {
-      if (!cancelled) setNotice({ kind: "info", text: "暂未连接管理员规则库，当前使用内置示例字段集。" });
+      if (!cancelled) setNotice({ kind: "error", text: "无法加载管理员字段集，请确认本地服务已正常启动。" });
     });
     return () => { cancelled = true; };
   }, []);
@@ -152,22 +151,24 @@ export default function UserWorkbench() {
   const comparisonWorkbook = workbooks.find((item) => item.id === comparisonSelection.workbookId);
   const primarySheet = primaryWorkbook?.sheets.find((item) => item.id === primarySelection.sheetId) ?? primaryWorkbook?.sheets[0];
   const comparisonSheet = comparisonWorkbook?.sheets.find((item) => item.id === comparisonSelection.sheetId) ?? comparisonWorkbook?.sheets[0];
-  const primaryFieldSet = fieldSets.find((item) => item.id === primarySelection.fieldSetId) ?? fieldSets[0];
-  const comparisonFieldSet = fieldSets.find((item) => item.id === comparisonSelection.fieldSetId) ?? fieldSets[0];
+  const primaryFieldSet = primaryWorkbook ? fieldSets.find((item) => item.id === primarySelection.fieldSetId) ?? fieldSets[0] : undefined;
+  const comparisonFieldSet = comparisonWorkbook ? fieldSets.find((item) => item.id === comparisonSelection.fieldSetId) ?? fieldSets[0] : undefined;
   const toleranceValue = Number(toleranceInput);
   const tolerance = toleranceInput.trim() && Number.isFinite(toleranceValue) ? Math.max(0, toleranceValue) : 1;
   const canCompare = Boolean(primaryWorkbook && comparisonWorkbook && primarySheet && comparisonSheet && primaryFieldSet && comparisonFieldSet);
 
   const primaryResults = primaryFieldSet && primarySheet ? evaluateFieldSet(primaryFieldSet.fields, primarySheet) : new Map();
   const comparisonResults = comparisonFieldSet && comparisonSheet ? evaluateFieldSet(comparisonFieldSet.fields, comparisonSheet) : new Map();
+  const primaryIntrinsicFields = intrinsicFieldsForComparison(primaryFieldSet?.fields ?? []);
+  const comparisonIntrinsicFields = intrinsicFieldsForComparison(comparisonFieldSet?.fields ?? []);
   const comparisons = primaryFieldSet && comparisonFieldSet && canCompare
-    ? compareFieldResults(primaryFieldSet.fields, primaryResults, comparisonResults, {
-      comparisonFields: comparisonFieldSet.fields,
+    ? compareFieldResults(primaryIntrinsicFields, primaryResults, comparisonResults, {
+      comparisonFields: comparisonIntrinsicFields,
       listDecimalPlaces: decimalPlaces,
       listTolerance: tolerance,
     })
     : new Map<string, FieldComparison>();
-  const entries: ComparisonEntry[] = orderFieldsForDisplay(primaryFieldSet?.fields ?? [])
+  const entries: ComparisonEntry[] = orderFieldsForDisplay(primaryIntrinsicFields)
     .map((field) => ({ field, comparison: comparisons.get(field.id) }))
     .sort((left, right) => comparisonStatusOrder(left.comparison?.status) - comparisonStatusOrder(right.comparison?.status));
   const summary = (() => {
@@ -220,15 +221,14 @@ export default function UserWorkbench() {
       setImportProgress({ current: index + 1, total: selected.length });
     }
     if (imported.length > 0) {
-      const nextWorkbooks = isDemo ? imported : [...workbooks, ...imported];
+      const nextWorkbooks = [...workbooks, ...imported];
       setWorkbooks(nextWorkbooks);
-      if (isDemo) {
+      if (!primarySelection.workbookId) {
         setPrimarySelection(automaticSelection(imported[0], fieldSets, fieldSets[0]?.id ?? ""));
         setComparisonSelection(imported[1] ? automaticSelection(imported[1], fieldSets, fieldSets[0]?.id ?? "") : emptySelection());
       } else if (!comparisonSelection.workbookId) {
         setComparisonSelection(automaticSelection(imported[0], fieldSets, fieldSets[0]?.id ?? ""));
       }
-      setIsDemo(false);
       const matchedCount = imported.filter((workbook) => automaticSelection(workbook, fieldSets, fieldSets[0]?.id ?? "").automatic).length;
       setNotice({ kind: "info", text: imported.length >= 2 ? `已导入 ${imported.length} 个工作簿，并自动匹配 ${matchedCount} 个字段集。` : "已导入 1 个工作簿，请再导入或选择另一份工作簿进行对比。" });
     }
@@ -253,7 +253,7 @@ export default function UserWorkbench() {
         comparisonFieldSetName: comparisonFieldSet.name,
         listDecimalPlaces: decimalPlaces,
         listTolerance: tolerance,
-        fields: primaryFieldSet.fields,
+        fields: primaryIntrinsicFields,
         comparisons,
       });
       setNotice({ kind: "info", text: `已导出 ${filename}` });
@@ -264,13 +264,10 @@ export default function UserWorkbench() {
     }
   };
 
-  const resetDemo = () => {
-    const selection = automaticSelection(sampleWorkbook, [starterFieldSet], starterFieldSet.id);
-    setWorkbooks([sampleWorkbook]);
-    setFieldSets((current) => current.length ? current : [starterFieldSet]);
-    setPrimarySelection(selection);
-    setComparisonSelection(selection);
-    setIsDemo(true);
+  const clearWorkbooks = () => {
+    setWorkbooks([]);
+    setPrimarySelection(emptySelection());
+    setComparisonSelection(emptySelection());
     setNotice(null);
   };
 
@@ -300,7 +297,7 @@ export default function UserWorkbench() {
         <button className="user-drop-button" disabled={isImporting} onClick={() => fileInputRef.current?.click()}><FolderOpen size={21} /><span><strong>导入工作簿</strong><small>建议一次选择两份 .xlsx / .xls</small></span></button>
 
         <div className="user-comparison-sides">
-          {sides.map(({ key, label, selection, workbook, sheet, fieldSet }) => <section key={key} className={`user-compare-side ${key}`}>
+          {sides.map(({ key, label, selection, workbook, sheet, fieldSet }) => <section key={key} className={`user-compare-side side-${key}`}>
             <header><span>{label}</span>{selection.automatic && <small><Sparkles size={10} /> 已自动匹配</small>}</header>
             <label><span><FileSpreadsheet size={13} /> 工作簿</span><select value={selection.workbookId} onChange={(event) => chooseWorkbook(key, event.target.value)}><option value="">请选择工作簿</option>{workbooks.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
             <label><span><Layers3 size={13} /> 字段集</span><select disabled={!workbook} value={fieldSet?.id ?? ""} onChange={(event) => chooseFieldSet(key, event.target.value)}>{fieldSets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
@@ -314,7 +311,7 @@ export default function UserWorkbench() {
           <label><span>容许误差</span><input type="number" min="0" step="0.01" value={toleranceInput} onChange={(event) => setToleranceInput(event.target.value)} /></label>
           <small>依次使用：精确匹配 → 四舍五入匹配 → 容许误差匹配（±{tolerance}）</small>
         </section>
-        {!isDemo && <button className="user-reset" onClick={resetDemo}><RotateCcw size={13} /> 返回示例</button>}
+        {workbooks.length > 0 && <button className="user-reset" onClick={clearWorkbooks}><RotateCcw size={13} /> 清空已导入文件</button>}
       </aside>
 
       <section className="user-report user-comparison-report">
@@ -333,7 +330,7 @@ export default function UserWorkbench() {
           </section>
 
           <section className="user-results-section">
-            <div className="user-results-heading"><div><span>字段对比</span><small>{entries.length} 个字段</small></div><p>不同和无法比较的字段排在前面</p></div>
+            <div className="user-results-heading"><div><span>固有字段对比</span><small>{entries.length} 个字段</small></div><p>只核对字段集的 8 个固有字段</p></div>
             <div className="user-compare-field-list">
               {entries.map(({ field, comparison }) => {
                 const primaryValue = comparison?.primaryResult?.value;

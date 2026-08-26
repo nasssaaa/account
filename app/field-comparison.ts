@@ -16,6 +16,7 @@ export interface ListDifferenceItem {
 export interface ListMatchItem {
   primary: ListDifferenceItem;
   comparison: ListDifferenceItem;
+  method: "exact" | "rounded" | "tolerance";
 }
 
 export interface FieldComparison {
@@ -114,10 +115,10 @@ function compareList(
     if (bucket) bucket.push(index);
     else comparisonBuckets.set(key, [index]);
   });
-  const matchedComparisonByPrimary = new Map<number, number>();
+  const matchedComparisonByPrimary = new Map<number, { comparisonIndex: number; method: ListMatchItem["method"] }>();
   const matchedComparisonIndexes = new Set<number>();
-  const match = (primaryIndex: number, comparisonIndex: number) => {
-    matchedComparisonByPrimary.set(primaryIndex, comparisonIndex);
+  const match = (primaryIndex: number, comparisonIndex: number, method: ListMatchItem["method"]) => {
+    matchedComparisonByPrimary.set(primaryIndex, { comparisonIndex, method });
     matchedComparisonIndexes.add(comparisonIndex);
   };
 
@@ -126,7 +127,7 @@ function compareList(
     if (typeof value === "number" && Number.isFinite(value)) return;
     const matchedIndex = comparisonBuckets.get(primitiveToken(value, decimalPlaces))?.pop();
     if (matchedIndex === undefined) return;
-    match(index, matchedIndex);
+    match(index, matchedIndex, "exact");
   });
 
   const exactNumberBuckets = new Map<number, number[]>();
@@ -140,7 +141,7 @@ function compareList(
     if (typeof value !== "number" || !Number.isFinite(value)) return;
     const matchedIndex = exactNumberBuckets.get(value)?.pop();
     if (matchedIndex === undefined) return;
-    match(index, matchedIndex);
+    match(index, matchedIndex, "exact");
   });
 
   // Phase 2: match remaining numeric values after applying the selected rounding precision.
@@ -156,7 +157,7 @@ function compareList(
     if (matchedComparisonByPrimary.has(index) || typeof value !== "number" || !Number.isFinite(value)) return;
     const matchedIndex = roundedNumberBuckets.get(roundedListNumberToken(value, decimalPlaces))?.pop();
     if (matchedIndex === undefined) return;
-    match(index, matchedIndex);
+    match(index, matchedIndex, "rounded");
   });
 
   // Phase 3: use tolerance only for numeric values still unmatched after the first two phases.
@@ -183,7 +184,7 @@ function compareList(
       tolerance,
     );
     if (Math.abs(difference) <= tolerance + floatingPointSlack) {
-      match(primaryNumber.index, comparisonNumber.index);
+      match(primaryNumber.index, comparisonNumber.index, "tolerance");
       primaryNumberIndex += 1;
       comparisonNumberIndex += 1;
     } else if (difference < 0) {
@@ -198,17 +199,18 @@ function compareList(
   const primaryOnly: ListDifferenceItem[] = [];
 
   primary.values.forEach((value, index) => {
-    const matchedIndex = matchedComparisonByPrimary.get(index);
-    if (matchedIndex === undefined) {
+    const matched = matchedComparisonByPrimary.get(index);
+    if (matched === undefined) {
       primaryOnly.push({ address: primary.addresses[index] ?? "", value });
     } else {
+      const { comparisonIndex: matchedIndex, method } = matched;
       matchedComparisonIndexes.add(matchedIndex);
       const primaryItem = { address: primary.addresses[index] ?? "", value };
       const comparisonItem = {
         address: comparison.addresses[matchedIndex] ?? "",
         value: comparison.values[matchedIndex],
       };
-      listMatches.push({ primary: primaryItem, comparison: comparisonItem });
+      listMatches.push({ primary: primaryItem, comparison: comparisonItem, method });
       primaryMatched.push(primaryItem);
     }
   });

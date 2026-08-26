@@ -36,10 +36,10 @@ test("List comparison ignores addresses and element order", () => {
   ).get("list");
   assert.equal(result?.status, "equal");
   assert.deepEqual(result?.primaryMatched.map((item) => item.address), ["A1", "A2", "A3"]);
-  assert.deepEqual(result?.listMatches.map((item) => [item.primary.address, item.comparison.address]), [
-    ["A1", "F8"],
-    ["A2", "F9"],
-    ["A3", "F7"],
+  assert.deepEqual(result?.listMatches.map((item) => [item.primary.address, item.comparison.address, item.method]), [
+    ["A1", "F8", "exact"],
+    ["A2", "F9", "exact"],
+    ["A3", "F7", "exact"],
   ]);
   assert.deepEqual(result?.primaryOnly, []);
 });
@@ -51,6 +51,7 @@ test("List comparison rounds numeric elements to two decimal places before match
     new Map([["list", list("list", ["C1", "C2", "C3"], [1.23, 1.24, -1.24])]]),
   ).get("list");
   assert.equal(result?.status, "equal");
+  assert.deepEqual(result?.listMatches.map((item) => item.method), ["rounded", "rounded", "rounded"]);
 });
 
 test("List comparison still reports values that round to different amounts", () => {
@@ -87,6 +88,7 @@ test("List comparison allows a default numeric tolerance of plus or minus one af
   ).get("list");
   assert.equal(result?.status, "equal");
   assert.equal(result?.listMatches.length, 2);
+  assert.deepEqual(result?.listMatches.map((item) => item.method), ["tolerance", "tolerance"]);
 });
 
 test("List comparison supports a custom tolerance and rejects values outside it", () => {
@@ -248,7 +250,7 @@ test("comparison export contains matched and one-sided List details", () => {
   })), [
     { 状态: "仅 当前字段集", 本表单元格: "A2", 本表值: 100, 对方表单元格: "", 对方表值: "" },
     { 状态: "仅 对比字段集", 本表单元格: "", 本表值: "", 对方表单元格: "H10", 对方表值: 200 },
-    { 状态: "已匹配", 本表单元格: "A1", 本表值: 88.04, 对方表单元格: "H9", 对方表值: 88.04 },
+    { 状态: "精确匹配", 本表单元格: "A1", 本表值: 88.04, 对方表单元格: "H9", 对方表值: 88.04 },
   ]);
   assert.deepEqual(exported.listSheets[0].headers, [
     "状态", "本表值", "对方表值", "本表单元格", "对方表单元格",
@@ -270,6 +272,36 @@ test("comparison export contains matched and one-sided List details", () => {
   assert.equal(exported.fieldRows[0].仅本表数量, 1);
   assert.equal(exported.fieldRows[0].仅对方表数量, 1);
   assert.ok(exported.overviewRows.some(([label, value]) => label === "允许相差" && value === "±1"));
+});
+
+test("comparison export labels every successful List matching method and tolerance", () => {
+  const currentSheet = exportSheet("本表", 3, 1, { 1: [100], 2: [1.234], 3: [10] });
+  const comparisonSheet = exportSheet("对方表", 3, 1, { 1: [100], 2: [1.232], 3: [10.5] });
+  const comparisons = compareFieldResults(
+    [listField],
+    new Map([["list", list("list", ["A1", "A2", "A3"], [100, 1.234, 10])]]),
+    new Map([["list", list("list", ["A1", "A2", "A3"], [100, 1.232, 10.5])]]),
+    { listDecimalPlaces: 2, listTolerance: 1 },
+  );
+  const exported = buildComparisonExportData({
+    currentWorkbookName: "本表.xlsx",
+    currentSheetName: "本表",
+    currentSheet,
+    currentFieldSetName: "字段集",
+    comparisonWorkbookName: "对方表.xlsx",
+    comparisonSheetName: "对方表",
+    comparisonSheet,
+    comparisonFieldSetName: "字段集",
+    listDecimalPlaces: 2,
+    listTolerance: 1,
+    fields: [listField],
+    comparisons,
+  });
+  assert.deepEqual(exported.listSheets[0].rows.map((row) => row.状态), [
+    "精确匹配",
+    "四舍五入匹配",
+    "容许误差匹配（±1）",
+  ]);
 });
 
 test("comparison export disambiguates one-sided rows when both field sets share a name", () => {

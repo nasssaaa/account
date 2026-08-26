@@ -112,6 +112,12 @@ function oneSidedStatus(input: ComparisonExportInput, side: "primary" | "compari
   return `仅 ${fieldSetName}（${workbookName}）`;
 }
 
+function listMatchStatus(method: "exact" | "rounded" | "tolerance", tolerance: number): string {
+  if (method === "exact") return "精确匹配";
+  if (method === "rounded") return "四舍五入匹配";
+  return `容许误差匹配（±${tolerance}）`;
+}
+
 function uniqueListSheetName(fieldName: string, usedNames: Set<string>): string {
   const base = fieldName.replace(/[\\/?*[\]:]/g, "_").trim() || "List字段";
   let suffix = "";
@@ -231,7 +237,7 @@ export function buildComparisonExportData(input: ComparisonExportInput): Compari
       }
       for (const match of comparison.listMatches) {
         rows.push({
-          状态: "已匹配",
+          状态: listMatchStatus(match.method, input.listTolerance),
           本表值: exportCellValue(match.primary.value),
           对方表值: exportCellValue(match.comparison.value),
           本表单元格: match.primary.address,

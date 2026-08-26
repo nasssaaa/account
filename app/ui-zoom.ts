@@ -27,3 +27,11 @@ export function uiZoomShortcutDirection(event: UiZoomKeyEvent): -1 | 0 | 1 {
 export function nextUiZoom(current: number, direction: -1 | 1): number {
   return normalizeUiZoom(normalizeUiZoom(current) + direction * uiZoomStep);
 }
+
+export function uiZoomScale(percent: number): number {
+  return normalizeUiZoom(percent) / 100;
+}
+
+export function uiZoomCoordinate(clientCoordinate: number, percent: number): number {
+  return clientCoordinate / uiZoomScale(percent);
+}

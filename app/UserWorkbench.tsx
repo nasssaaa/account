@@ -11,7 +11,7 @@ import { matchFieldSetByTableName } from "./field-set-matching";
 import { loadPublicFieldSets } from "./fieldset-storage";
 import { evaluateFieldSet, indexToColumn } from "./formula-engine";
 import { sampleWorkbook, starterFieldSet } from "./sample-data";
-import { defaultUiZoom, nextUiZoom, normalizeUiZoom, uiZoomShortcutDirection } from "./ui-zoom";
+import { defaultUiZoom, nextUiZoom, uiZoomScale, uiZoomShortcutDirection } from "./ui-zoom";
 import { parseExcelFile } from "./workbook-parser";
 
 interface ResultEntry {
@@ -102,13 +102,7 @@ export default function UserWorkbench() {
   const [isDragging, setIsDragging] = useState(false);
   const [zoomPercent, setZoomPercent] = useState(defaultUiZoom);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    const previousZoom = root.style.zoom;
-    root.style.zoom = `${normalizeUiZoom(zoomPercent)}%`;
-    return () => { root.style.zoom = previousZoom; };
-  }, [zoomPercent]);
+  const interfaceScale = uiZoomScale(zoomPercent);
 
   useEffect(() => {
     const handleZoomShortcut = (event: KeyboardEvent) => {
@@ -251,6 +245,12 @@ export default function UserWorkbench() {
   return (
     <main
       className={`user-shell ${isDragging ? "is-dragging" : ""}`}
+      style={{
+        width: `${100 / interfaceScale}vw`,
+        height: `${100 / interfaceScale}vh`,
+        transform: `scale(${interfaceScale})`,
+        transformOrigin: "top left",
+      }}
       onDragEnter={(event) => { event.preventDefault(); setIsDragging(true); }}
       onDragOver={(event) => event.preventDefault()}
       onDragLeave={(event) => { if (event.currentTarget === event.target) setIsDragging(false); }}

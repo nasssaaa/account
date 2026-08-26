@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { nextUiZoom, normalizeUiZoom, uiZoomShortcutDirection } from "../app/ui-zoom";
+import { nextUiZoom, normalizeUiZoom, uiZoomCoordinate, uiZoomScale, uiZoomShortcutDirection } from "../app/ui-zoom";
 
 function key(code: string, overrides: Partial<Parameters<typeof uiZoomShortcutDirection>[0]> = {}) {
   return { altKey: true, ctrlKey: false, metaKey: false, code, key: "", ...overrides };
@@ -26,4 +26,11 @@ test("interface zoom changes in ten percent steps and stays within bounds", () =
   assert.equal(nextUiZoom(70, -1), 70);
   assert.equal(normalizeUiZoom(Number.NaN), 100);
   assert.equal(normalizeUiZoom(116), 120);
+});
+
+test("scaled interface coordinates preserve pointer alignment", () => {
+  assert.equal(uiZoomScale(80), 0.8);
+  assert.equal(uiZoomCoordinate(800, 80), 1000);
+  assert.equal(uiZoomScale(125), 1.3);
+  assert.equal(uiZoomCoordinate(650, 125), 500);
 });

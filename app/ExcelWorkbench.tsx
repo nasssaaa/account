@@ -38,7 +38,7 @@ import {
   type FormulaEditorDiagnostic, type FormulaHelp,
 } from "./formula-language";
 import { sampleWorkbook, starterFieldSet } from "./sample-data";
-import { defaultUiZoom, nextUiZoom, normalizeUiZoom, uiZoomShortcutDirection } from "./ui-zoom";
+import { defaultUiZoom, nextUiZoom, normalizeUiZoom, uiZoomCoordinate, uiZoomScale, uiZoomShortcutDirection } from "./ui-zoom";
 import { parseExcelFile } from "./workbook-parser";
 
 interface FieldDraft { name: string; type: FieldType; formula: string; remark: string; }
@@ -159,6 +159,7 @@ export default function ExcelWorkbench() {
   const cursorModeRef = useRef<CursorMode>("default");
   const isSelectingCellsRef = useRef(false);
   const comparisonLoadRequestRef = useRef(0);
+  const interfaceScale = uiZoomScale(viewPreferences.zoomPercent);
 
   useEffect(() => {
     let cancelled = false;
@@ -223,13 +224,6 @@ export default function ExcelWorkbench() {
     const timer = window.setTimeout(() => setNotice(null), 4200);
     return () => window.clearTimeout(timer);
   }, [notice]);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    const previousZoom = root.style.zoom;
-    root.style.zoom = `${normalizeUiZoom(viewPreferences.zoomPercent)}%`;
-    return () => { root.style.zoom = previousZoom; };
-  }, [viewPreferences.zoomPercent]);
 
   useEffect(() => {
     const handleZoomShortcut = (event: KeyboardEvent) => {
@@ -986,8 +980,8 @@ export default function ExcelWorkbench() {
   const handlePointerMove = (event: ReactPointerEvent<HTMLElement>) => {
     const cursor = cursorRef.current;
     if (cursor) {
-      cursor.style.left = `${event.clientX}px`;
-      cursor.style.top = `${event.clientY}px`;
+      cursor.style.left = `${uiZoomCoordinate(event.clientX, viewPreferences.zoomPercent)}px`;
+      cursor.style.top = `${uiZoomCoordinate(event.clientY, viewPreferences.zoomPercent)}px`;
       cursor.dataset.visible = "true";
     }
     const nextMode = getCursorMode(event.target);
@@ -1003,7 +997,12 @@ export default function ExcelWorkbench() {
     setPressedButton(button);
     if (viewPreferences.clickEffects) {
       const id = Date.now();
-      setClickPulse({ id, x: event.clientX, y: event.clientY, button });
+      setClickPulse({
+        id,
+        x: uiZoomCoordinate(event.clientX, viewPreferences.zoomPercent),
+        y: uiZoomCoordinate(event.clientY, viewPreferences.zoomPercent),
+        button,
+      });
       window.setTimeout(() => {
         setClickPulse((current) => current?.id === id ? null : current);
       }, 320);
@@ -1034,9 +1033,11 @@ export default function ExcelWorkbench() {
     }
     const menuWidth = 244;
     const menuHeight = contextTarget.kind === "workspace" ? 222 : 236;
+    const logicalViewportWidth = window.innerWidth / interfaceScale;
+    const logicalViewportHeight = window.innerHeight / interfaceScale;
     setContextMenu({
-      x: Math.max(8, Math.min(event.clientX, window.innerWidth - menuWidth - 8)),
-      y: Math.max(8, Math.min(event.clientY, window.innerHeight - menuHeight - 8)),
+      x: Math.max(8, Math.min(uiZoomCoordinate(event.clientX, viewPreferences.zoomPercent), logicalViewportWidth - menuWidth - 8)),
+      y: Math.max(8, Math.min(uiZoomCoordinate(event.clientY, viewPreferences.zoomPercent), logicalViewportHeight - menuHeight - 8)),
       target: contextTarget,
     });
   };
@@ -1140,6 +1141,12 @@ export default function ExcelWorkbench() {
   return (
     <main
       className={`workbench-shell custom-pointer-enabled ${viewPreferences.compactGrid ? "compact-grid" : ""}`}
+      style={{
+        width: `${100 / interfaceScale}vw`,
+        height: `${100 / interfaceScale}vh`,
+        transform: `scale(${interfaceScale})`,
+        transformOrigin: "top left",
+      }}
       onPointerMove={handlePointerMove}
       onPointerEnter={(event) => {
         if (cursorRef.current) cursorRef.current.dataset.visible = "true";

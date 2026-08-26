@@ -27,7 +27,7 @@ body { font-family: var(--font-geist-sans), "Microsoft YaHei", sans-serif; overf
 button { color: inherit; font: inherit; }
 .visually-hidden { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workbench-shell { min-height: 100vh; background: var(--bg); font-size: 13px; }
+.workbench-shell { min-height: 0; overflow: hidden; background: var(--bg); font-size: 13px; }
 
 .titlebar { height: 38px; display: grid; grid-template-columns: 42px 180px 1fr 210px; align-items: center; border-bottom: 1px solid #111; background: #181818; user-select: none; }
 .brand-mark { width: 28px; height: 28px; margin-left: 8px; display: grid; place-items: center; color: white; background: linear-gradient(145deg, #218bd0, #0e6ca9); border-radius: 6px; }
@@ -39,7 +39,7 @@ button { color: inherit; font: inherit; }
 .title-actions button.active { color: #d9effc; background: #17496a; }
 .saved-state { display: flex; align-items: center; gap: 5px; color: var(--muted); margin-right: 5px; font-size: 11px; }
 
-.workspace { height: calc(100vh - 38px); display: grid; grid-template-columns: 44px 218px minmax(520px, 1fr) 308px; }
+.workspace { height: calc(100% - 38px); display: grid; grid-template-columns: 44px 218px minmax(520px, 1fr) 308px; }
 .workspace.variable-collapsed { grid-template-columns: 44px 218px minmax(520px, 1fr); }
 .workspace.variable-collapsed .variable-panel { display: none; }
 .workspace.formula-wiki-mode { grid-template-columns: 44px 218px minmax(0, 1fr); }
@@ -425,7 +425,7 @@ button { color: inherit; font: inherit; }
 .formula-dialog header { margin-bottom: 14px; }
 .formula-screen { position: fixed; z-index: 170; inset: 0; background: #181818; }
 .formula-screen.peeked { visibility: hidden; pointer-events: none; }
-.formula-dialog.formula-dialog-fullscreen { width: 100%; height: 100dvh; max-height: none; padding: 14px 18px; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto; border: 0; border-radius: 0; overflow: hidden; background: #202020; box-shadow: none; }
+.formula-dialog.formula-dialog-fullscreen { width: 100%; height: 100%; max-height: none; padding: 14px 18px; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto; border: 0; border-radius: 0; overflow: hidden; background: #202020; box-shadow: none; }
 .formula-dialog-fullscreen > header { min-height: 42px; margin-bottom: 10px; align-items: center; }
 .formula-screen-header-actions { display: flex; align-items: center; gap: 12px; }
 .formula-screen-header-actions > span { display: inline-flex; align-items: center; gap: 6px; color: #777; font-size: 9px; }
@@ -695,7 +695,6 @@ button { color: inherit; font: inherit; }
   --user-muted: #8b9aa4;
   --user-accent: #42b883;
   --user-blue: #45a9e6;
-  height: 100vh;
   overflow: auto;
   background:
     radial-gradient(circle at 72% -10%, rgba(66,184,131,.12), transparent 32%),
@@ -731,8 +730,8 @@ button { color: inherit; font: inherit; }
 .user-import-primary:hover { border-color: #4dc18b; background: linear-gradient(180deg, #32a977, #288a61); }
 .user-import-primary:disabled { opacity: .58; cursor: progress; }
 .spin { animation: user-spin .8s linear infinite; }
-.user-layout { width: min(1480px, 100%); min-height: calc(100vh - 62px); margin: 0 auto; display: grid; grid-template-columns: 286px minmax(0, 1fr); }
-.user-sidebar { min-height: calc(100vh - 62px); padding: 25px 20px 22px; border-right: 1px solid rgba(255,255,255,.07); background: rgba(13,18,22,.48); }
+.user-layout { width: min(1480px, 100%); min-height: calc(100% - 62px); margin: 0 auto; display: grid; grid-template-columns: 286px minmax(0, 1fr); }
+.user-sidebar { min-height: 100%; padding: 25px 20px 22px; border-right: 1px solid rgba(255,255,255,.07); background: rgba(13,18,22,.48); }
 .user-intro { padding: 3px 2px 20px; }
 .user-kicker { display: inline-flex; align-items: center; gap: 5px; color: #6dc59b; font-size: 9px; font-weight: 650; letter-spacing: .12em; text-transform: uppercase; }
 .user-intro h1 { margin: 10px 0 7px; color: #f4f8fa; font-size: 20px; line-height: 1.28; letter-spacing: -.02em; }

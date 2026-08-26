@@ -165,6 +165,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
         import("monaco-editor/editor/contrib/find/browser/findController.js"),
       ]);
       if (cancelled || !containerRef.current) return;
+      const container = containerRef.current;
       const workerScope = self as typeof self & { MonacoEnvironment?: { getWorker(): Worker } };
       workerScope.MonacoEnvironment = { getWorker: () => new EditorWorker() };
       monacoRef.current = monaco;
@@ -547,7 +548,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
         },
       }));
 
-      const editor = monaco.editor.create(containerRef.current, {
+      const editor = monaco.editor.create(container, {
         value: latestRef.current.value,
         language: "excel-formula",
         theme: "excel-formula-dark",
@@ -560,7 +561,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
         glyphMargin: false,
         folding: false,
         scrollBeyondLastLine: false,
-        automaticLayout: true,
+        automaticLayout: false,
         wordWrap: "on",
         padding: { top: 10, bottom: 10 },
         quickSuggestions: { other: true, comments: false, strings: false },
@@ -599,6 +600,21 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
         contextmenu: false,
       });
       editorRef.current = editor;
+      let layoutFrame = 0;
+      const resizeObserver = new ResizeObserver(([entry]) => {
+        const { width, height } = entry.contentRect;
+        window.cancelAnimationFrame(layoutFrame);
+        layoutFrame = window.requestAnimationFrame(() => {
+          if (width > 0 && height > 0) editor.layout({ width, height });
+        });
+      });
+      resizeObserver.observe(container);
+      disposables.push({
+        dispose() {
+          resizeObserver.disconnect();
+          window.cancelAnimationFrame(layoutFrame);
+        },
+      });
       const initialModel = editor.getModel();
       if (initialModel) {
         monaco.editor.setModelMarkers(initialModel, "excel-formula", latestRef.current.diagnostics.map((diagnostic) => {

@@ -443,9 +443,20 @@ function splitTopLevelArguments(source: string): string[] {
   return argumentsList;
 }
 
-function splitTopLevelListAddition(source: string): string[] | null {
-  const operands: string[] = [];
+interface ListOperationTerm {
+  operator: "+" | "-";
+  expression: string;
+}
+
+function combineListSigns(left: "+" | "-", right: "+" | "-"): "+" | "-" {
+  return left === right ? "+" : "-";
+}
+
+function splitTopLevelListOperations(source: string): ListOperationTerm[] | null {
+  const terms: ListOperationTerm[] = [];
   let start = 0;
+  let operator: "+" | "-" = "+";
+  let foundOperator = false;
   let roundDepth = 0;
   let squareDepth = 0;
   let quote: "'" | '"' | null = null;
@@ -460,14 +471,21 @@ function splitTopLevelListAddition(source: string): string[] | null {
     else if (character === ")") roundDepth = Math.max(0, roundDepth - 1);
     else if (character === "[") squareDepth += 1;
     else if (character === "]") squareDepth = Math.max(0, squareDepth - 1);
-    else if (character === "+" && roundDepth === 0 && squareDepth === 0) {
-      operands.push(source.slice(start, index).trim());
+    else if ((character === "+" || character === "-") && roundDepth === 0 && squareDepth === 0) {
+      const expression = source.slice(start, index).trim();
+      foundOperator = true;
+      if (expression) {
+        terms.push({ operator, expression });
+        operator = character;
+      } else {
+        operator = combineListSigns(operator, character);
+      }
       start = index + 1;
     }
   }
-  if (operands.length === 0) return null;
-  operands.push(source.slice(start).trim());
-  return operands;
+  if (!foundOperator) return null;
+  terms.push({ operator, expression: source.slice(start).trim() });
+  return terms;
 }
 
 function unwrapParenthesizedListExpression(source: string): string | null {
@@ -593,21 +611,32 @@ const EXCEL_MAX_ROW = 1_048_576;
 export function resolveList(formula: string, sheet: ParsedSheet, resolveSymbol?: SymbolResolver): ListValue {
   const source = formula.trim().replace(/;$/, "").trim();
 
-  const additionOperands = splitTopLevelListAddition(source);
-  if (additionOperands) {
-    if (additionOperands.some((operand) => !operand)) {
-      throw new Error("List + 的左右两侧都需要 List 表达式");
+  const operationTerms = splitTopLevelListOperations(source);
+  if (operationTerms) {
+    if (operationTerms.some((term) => !term.expression)) {
+      throw new Error("List + / - 的每一侧都需要 List 表达式");
     }
     const addresses: string[] = [];
     const values: CellPrimitive[] = [];
-    for (let index = 0; index < additionOperands.length; index += 1) {
+    for (let index = 0; index < operationTerms.length; index += 1) {
+      const term = operationTerms[index];
+      let operand: ListValue;
       try {
-        const operand = resolveList(additionOperands[index], sheet, resolveSymbol);
-        addresses.push(...operand.addresses);
-        values.push(...operand.values);
+        operand = resolveList(term.expression, sheet, resolveSymbol);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        throw new Error(`List + 的第 ${index + 1} 项必须返回 List：${message}`);
+        throw new Error(`List + / - 的第 ${index + 1} 项必须返回 List：${message}`);
+      }
+      addresses.push(...operand.addresses);
+      if (term.operator === "+") {
+        values.push(...operand.values);
+        continue;
+      }
+      for (let valueIndex = 0; valueIndex < operand.values.length; valueIndex += 1) {
+        const numeric = coerceCellValueToNumber(operand.values[valueIndex]);
+        const address = operand.addresses[valueIndex] ?? `第 ${valueIndex + 1} 个元素`;
+        if (!numeric.converted) throw new Error(`List - 的 ${address} 不能转换为 Number`);
+        values.push(numeric.value === 0 ? 0 : -numeric.value!);
       }
     }
     return { kind: "list", addresses, values };
@@ -899,7 +928,7 @@ export function resolveList(formula: string, sheet: ParsedSheet, resolveSymbol?:
     return resolved;
   }
 
-  throw new Error("列表公式需要使用 []、[A1, A3]、A1:A10、start/end、filter(...)、map(...)、List + List、List 字段或 List 链式方法（filter/map/offset/signedBy/dropFirst/dropLast）");
+  throw new Error("列表公式需要使用 []、[A1, A3]、A1:A10、start/end、filter(...)、map(...)、List + List、List - List、List 字段或 List 链式方法（filter/map/offset/signedBy/dropFirst/dropLast）");
 }
 
 type ExpressionValue = number | ListValue | null;

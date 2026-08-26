@@ -308,7 +308,34 @@ test("List addition respects method precedence and parenthesized chaining", () =
   assert.deepEqual(resolveList("[] + [A2] + []", salesSheet).addresses, ["A2"]);
 });
 
-test("List addition rejects missing and non-List operands", () => {
+test("List subtraction negates the right List and then concatenates in order", () => {
+  const fields: FieldDefinition[] = [
+    { id: "income", name: "income", type: "list", formula: "C2:C3" },
+    { id: "cost", name: "cost", type: "list", formula: "D2:D4" },
+    { id: "difference", name: "difference", type: "list", formula: "income - cost" },
+    { id: "total", name: "total", type: "number", formula: "sum(income - cost)" },
+  ];
+  const results = evaluateFieldSet(fields, salesSheet);
+  assert.deepEqual(results.get("difference")?.value, {
+    kind: "list",
+    addresses: ["C2", "C3", "D2", "D3", "D4"],
+    values: [128400, 96800, -94200, -72500, -110900],
+  });
+  assert.deepEqual(results.get("total")?.value, { kind: "number", value: -52400 });
+});
+
+test("List addition and subtraction run left to right with chain and grouping precedence", () => {
+  assert.deepEqual(resolveList("[C2] - [D2] + [C3]", salesSheet), {
+    kind: "list",
+    addresses: ["C2", "D2", "C3"],
+    values: [128400, -94200, 96800],
+  });
+  assert.deepEqual(resolveList("[C2] - [D2, D3].dropFirst(1)", salesSheet).values, [128400, -72500]);
+  assert.deepEqual(resolveList("([C2] - [D2, D3]).dropFirst(1)", salesSheet).values, [-94200, -72500]);
+  assert.deepEqual(resolveList("-[C2, C3]", salesSheet).values, [-128400, -96800]);
+});
+
+test("List addition and subtraction reject missing, non-List, and non-numeric negative operands", () => {
   const fields: FieldDefinition[] = [
     { id: "income", name: "income", type: "list", formula: "C2:C3" },
     { id: "base", name: "base", type: "number", formula: "10" },
@@ -316,7 +343,8 @@ test("List addition rejects missing and non-List operands", () => {
   ];
   const results = evaluateFieldSet(fields, salesSheet);
   assert.match(results.get("invalid")?.error ?? "", /第 2 项必须返回 List/);
-  assert.throws(() => resolveList("[A2] +", salesSheet), /左右两侧都需要 List/);
+  assert.throws(() => resolveList("[A2] +", salesSheet), /每一侧都需要 List/);
+  assert.throws(() => resolveList("[C2] - [A2]", salesSheet), /A2 不能转换为 Number/);
 });
 
 test("dropFirst and dropLast trim Lists and support chaining", () => {

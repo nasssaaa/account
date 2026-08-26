@@ -21,6 +21,7 @@ test("List comparison ignores addresses and element order", () => {
     new Map([["list", list("list", ["F9", "F7", "F8"], ["借", 200, 100])]]),
   ).get("list");
   assert.equal(result?.status, "equal");
+  assert.deepEqual(result?.primaryMatched.map((item) => item.address), ["A1", "A2", "A3"]);
   assert.deepEqual(result?.primaryOnly, []);
 });
 
@@ -65,6 +66,7 @@ test("List comparison reports unmatched duplicate values and their source cells"
     new Map([["list", list("list", ["C1", "C2", "C3"], [100, 300, 200])]]),
   ).get("list");
   assert.equal(result?.status, "different");
+  assert.deepEqual(result?.primaryMatched.map((item) => item.address), ["A1", "A3"]);
   assert.deepEqual(result?.primaryOnly, [{ address: "A2", value: 100 }]);
   assert.deepEqual(result?.comparisonOnly, [{ address: "C2", value: 300 }]);
 });

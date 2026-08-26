@@ -389,6 +389,18 @@ export default function ExcelWorkbench() {
     }
     return addresses;
   }, [activeFieldSet, fieldComparisons]);
+  const comparisonMatchedFieldsByAddress = useMemo(() => {
+    const addresses = new Map<string, string[]>();
+    for (const comparison of fieldComparisons.values()) {
+      if (comparison.fieldType !== "list" || comparison.status === "error") continue;
+      for (const item of comparison.primaryMatched) {
+        if (!item.address) continue;
+        const normalized = item.address.toUpperCase();
+        addresses.set(normalized, [...(addresses.get(normalized) ?? []), comparison.fieldName]);
+      }
+    }
+    return addresses;
+  }, [fieldComparisons]);
   const previewedListAddresses = useMemo(() => {
     if (!previewedListFieldId) return new Set<string>();
     const result = results.get(previewedListFieldId);
@@ -1126,12 +1138,14 @@ export default function ExcelWorkbench() {
                     const address = `${indexToColumn(column)}${row + 1}`;
                     const listPreviewed = previewedListAddresses.has(address);
                     const comparisonFields = comparisonMismatchFieldsByAddress.get(address);
+                    const comparisonMatchedFields = comparisonMatchedFieldsByAddress.get(address);
+                    const comparisonMatched = Boolean(comparisonMatchedFields && !comparisonFields);
                     return <td
                       key={column}
                       data-cell-row={row}
                       data-cell-column={column}
-                      className={`${selected ? "active-cell" : ""} ${rangeSelected && !previewedListFieldId ? "range-selected" : ""} ${listPreviewed ? "list-previewed" : ""} ${comparisonFields ? "comparison-different-cell" : ""} ${rangeSelected && row === selectedBounds.startRow ? "range-top" : ""} ${rangeSelected && row === selectedBounds.endRow ? "range-bottom" : ""} ${rangeSelected && column === selectedBounds.startColumn ? "range-left" : ""} ${rangeSelected && column === selectedBounds.endColumn ? "range-right" : ""} ${typeof cell?.value === "number" ? "numeric" : ""} ${cell?.error ? "error-cell" : ""}`}
-                      title={comparisonFields ? `对比不一致：${comparisonFields.join("、")}` : undefined}
+                      className={`${selected ? "active-cell" : ""} ${rangeSelected && !previewedListFieldId ? "range-selected" : ""} ${listPreviewed ? "list-previewed" : ""} ${comparisonMatched ? "comparison-matched-cell" : ""} ${comparisonFields ? "comparison-different-cell" : ""} ${rangeSelected && row === selectedBounds.startRow ? "range-top" : ""} ${rangeSelected && row === selectedBounds.endRow ? "range-bottom" : ""} ${rangeSelected && column === selectedBounds.startColumn ? "range-left" : ""} ${rangeSelected && column === selectedBounds.endColumn ? "range-right" : ""} ${typeof cell?.value === "number" ? "numeric" : ""} ${cell?.error ? "error-cell" : ""}`}
+                      title={comparisonFields ? `对比不一致：${comparisonFields.join("、")}` : comparisonMatchedFields ? `List 已匹配：${comparisonMatchedFields.join("、")}` : undefined}
                       onPointerDown={(event) => beginCellSelection(event, row, column)}
                       onPointerEnter={() => extendCellSelection(row, column)}
                       onDragStart={(event) => event.preventDefault()}

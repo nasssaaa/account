@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  AlertCircle, BookOpen, Braces, Check, ChevronDown, CirclePlus, Clipboard, Copy, FileJson,
+  AlertCircle, ArrowLeftRight, BookOpen, Braces, Check, ChevronDown, CirclePlus, Clipboard, Copy, FileJson,
   FilePlus2, FileSpreadsheet, FolderOpen, FunctionSquare, Layers3, Link2,
   MoreHorizontal, PanelRight, Pencil, Plus, Save, Search, Settings,
   Star, TableProperties, Trash2, X,
@@ -16,6 +16,7 @@ import {
   type CellSelection,
 } from "./cell-selection";
 import type { FieldDefinition, FieldResult, FieldSet, FieldType, ParsedWorkbook } from "./domain";
+import { compareFieldResults, type FieldComparison } from "./field-comparison";
 import { orderFieldsForDisplay } from "./field-order";
 import { matchFieldSetByTableName, type FieldSetNameMatch } from "./field-set-matching";
 import {
@@ -56,6 +57,12 @@ function currentTimestamp(): number { return Date.now(); }
 function formatNumber(value: number | null): string {
   if (value === null) return "null";
   return new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 6 }).format(value);
+}
+
+function formatComparisonValue(value: FieldComparison["primaryOnly"][number]["value"]): string {
+  if (value === null) return "空";
+  if (value instanceof Date) return value.toLocaleString("zh-CN");
+  return typeof value === "number" ? formatNumber(value) : String(value);
 }
 
 function cellPreview(workbookSheet: ParsedWorkbook["sheets"][number], address: string): string {
@@ -105,6 +112,10 @@ export default function ExcelWorkbench() {
   const [loadingWorkbookId, setLoadingWorkbookId] = useState<string | null>(null);
   const [workbookBindings, setWorkbookBindings] = useState<WorkbookFieldSetBinding[]>([]);
   const [workbookBindingsLoaded, setWorkbookBindingsLoaded] = useState(false);
+  const [comparisonWorkbookId, setComparisonWorkbookId] = useState("");
+  const [comparisonWorkbook, setComparisonWorkbook] = useState<ParsedWorkbook | null>(null);
+  const [comparisonSheetId, setComparisonSheetId] = useState("");
+  const [loadingComparisonWorkbookId, setLoadingComparisonWorkbookId] = useState<string | null>(null);
   const [isWorkbookTreeExpanded, setIsWorkbookTreeExpanded] = useState(true);
   const [explorerMode, setExplorerMode] = useState<ExplorerMode>("workbook");
   const [dialog, setDialog] = useState<FieldDialogState | null>(null);
@@ -138,6 +149,7 @@ export default function ExcelWorkbench() {
   const formulaEditorRef = useRef<FormulaEditorHandle>(null);
   const cursorModeRef = useRef<CursorMode>("default");
   const isSelectingCellsRef = useRef(false);
+  const comparisonLoadRequestRef = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -306,6 +318,10 @@ export default function ExcelWorkbench() {
   const activeFieldSetAppliedToWorkbook = Boolean(activeFieldSet && currentWorkbookBinding?.fieldSetId === activeFieldSet.id);
   const boundFieldSetStillExists = Boolean(currentWorkbookBinding && fieldSets.some((fieldSet) => fieldSet.id === currentWorkbookBinding.fieldSetId));
   const boundSheetStillExists = Boolean(currentWorkbookBinding && workbook.sheets.some((sheet) => sheet.id === currentWorkbookBinding.sheetId));
+  const resolvedComparisonWorkbook = comparisonWorkbookId === workbook.id ? workbook : comparisonWorkbook;
+  const comparisonSheet = resolvedComparisonWorkbook?.sheets.find((sheet) => sheet.id === comparisonSheetId) ?? resolvedComparisonWorkbook?.sheets[0];
+  const comparisonIsSameTable = resolvedComparisonWorkbook?.id === workbook.id && comparisonSheet?.id === boundSheet.id;
+  const comparisonActive = Boolean(activeFieldSet && comparisonSheet && !comparisonIsSameTable);
 
   useEffect(() => {
     if (!workbookBindingsLoaded) return;
@@ -330,6 +346,48 @@ export default function ExcelWorkbench() {
     () => activeFieldSet && boundSheet ? evaluateFieldSet(activeFieldSet.fields, boundSheet) : new Map<string, FieldResult>(),
     [activeFieldSet, boundSheet],
   );
+  const comparisonResults = useMemo<Map<string, FieldResult>>(
+    () => activeFieldSet && comparisonSheet && !comparisonIsSameTable
+      ? evaluateFieldSet(activeFieldSet.fields, comparisonSheet)
+      : new Map<string, FieldResult>(),
+    [activeFieldSet, comparisonIsSameTable, comparisonSheet],
+  );
+  const fieldComparisons = useMemo(
+    () => comparisonActive && activeFieldSet
+      ? compareFieldResults(activeFieldSet.fields, results, comparisonResults)
+      : new Map<string, FieldComparison>(),
+    [activeFieldSet, comparisonActive, comparisonResults, results],
+  );
+  const comparisonSummary = useMemo(() => {
+    let equal = 0;
+    let different = 0;
+    let error = 0;
+    for (const comparison of fieldComparisons.values()) {
+      if (comparison.status === "equal") equal += 1;
+      else if (comparison.status === "different") different += 1;
+      else error += 1;
+    }
+    return { equal, different, error, total: fieldComparisons.size };
+  }, [fieldComparisons]);
+  const comparisonMismatchFieldsByAddress = useMemo(() => {
+    const addresses = new Map<string, string[]>();
+    if (!activeFieldSet) return addresses;
+    const add = (address: string, fieldName: string) => {
+      if (!address) return;
+      const normalized = address.toUpperCase();
+      addresses.set(normalized, [...(addresses.get(normalized) ?? []), fieldName]);
+    };
+    for (const field of activeFieldSet.fields) {
+      const comparison = fieldComparisons.get(field.id);
+      if (comparison?.status !== "different") continue;
+      comparison.primaryOnly.forEach((item) => add(item.address, field.name));
+      if (field.type === "number") {
+        const directCell = field.formula.trim().match(/^([A-Z]+\d+)$/i)?.[1];
+        if (directCell) add(directCell, field.name);
+      }
+    }
+    return addresses;
+  }, [activeFieldSet, fieldComparisons]);
   const previewedListAddresses = useMemo(() => {
     if (!previewedListFieldId) return new Set<string>();
     const result = results.get(previewedListFieldId);
@@ -403,6 +461,58 @@ export default function ExcelWorkbench() {
     };
     setWorkbookBindings((current) => [binding, ...current.filter((item) => item.workbookId !== workbook.id)]);
     void persistWorkbookFieldSetBinding(binding).catch(() => setNotice({ kind: "error", text: "目标工作表保存失败" }));
+  };
+
+  const clearComparison = () => {
+    comparisonLoadRequestRef.current += 1;
+    setComparisonWorkbookId("");
+    setComparisonWorkbook(null);
+    setComparisonSheetId("");
+    setLoadingComparisonWorkbookId(null);
+  };
+
+  const selectComparisonWorkbook = async (workbookId: string) => {
+    const requestId = comparisonLoadRequestRef.current + 1;
+    comparisonLoadRequestRef.current = requestId;
+    setComparisonWorkbookId(workbookId);
+    if (!workbookId) {
+      setComparisonWorkbook(null);
+      setComparisonSheetId("");
+      setLoadingComparisonWorkbookId(null);
+      return;
+    }
+    if (workbookId === workbook.id) {
+      const sheet = workbook.sheets.find((item) => item.id !== boundSheet.id) ?? workbook.sheets[0];
+      setComparisonWorkbook(workbook);
+      setComparisonSheetId(sheet?.id ?? "");
+      setLoadingComparisonWorkbookId(null);
+      return;
+    }
+    const summary = savedWorkbooks.find((item) => item.id === workbookId);
+    if (!summary) {
+      clearComparison();
+      return;
+    }
+    setComparisonWorkbook(null);
+    setComparisonSheetId("");
+    setLoadingComparisonWorkbookId(workbookId);
+    try {
+      const record = await loadSavedWorkbook(workbookId);
+      if (comparisonLoadRequestRef.current !== requestId) return;
+      if (!record.workbook.sheets.length) throw new Error("对比工作簿中没有可用的工作表");
+      const sameNamedSheet = record.workbook.sheets.find((sheet) => (
+        sheet.name.normalize("NFKC").toLocaleLowerCase("zh-CN")
+        === boundSheet.name.normalize("NFKC").toLocaleLowerCase("zh-CN")
+      ));
+      setComparisonWorkbook(record.workbook);
+      setComparisonSheetId((sameNamedSheet ?? record.workbook.sheets[0]).id);
+    } catch (error) {
+      if (comparisonLoadRequestRef.current !== requestId) return;
+      clearComparison();
+      setNotice({ kind: "error", text: error instanceof Error ? error.message : "加载对比工作簿失败" });
+    } finally {
+      if (comparisonLoadRequestRef.current === requestId) setLoadingComparisonWorkbookId(null);
+    }
   };
 
   const beginCellSelection = (event: ReactPointerEvent<HTMLTableCellElement>, row: number, column: number) => {
@@ -533,6 +643,7 @@ export default function ExcelWorkbench() {
   const deleteSavedWorkbook = async (record: SavedWorkbookSummary) => {
     try {
       await Promise.all([removeSavedWorkbook(record.id), removeWorkbookFieldSetBinding(record.id)]);
+      if (comparisonWorkbookId === record.id) clearComparison();
       const remaining = savedWorkbooks.filter((item) => item.id !== record.id);
       setSavedWorkbooks(remaining);
       setWorkbookBindings((current) => current.filter((binding) => binding.workbookId !== record.id));
@@ -1013,11 +1124,13 @@ export default function ExcelWorkbench() {
                     const rangeSelected = selectionIncludes(selectedBounds, row, column);
                     const address = `${indexToColumn(column)}${row + 1}`;
                     const listPreviewed = previewedListAddresses.has(address);
+                    const comparisonFields = comparisonMismatchFieldsByAddress.get(address);
                     return <td
                       key={column}
                       data-cell-row={row}
                       data-cell-column={column}
-                      className={`${selected ? "active-cell" : ""} ${rangeSelected && !previewedListFieldId ? "range-selected" : ""} ${listPreviewed ? "list-previewed" : ""} ${rangeSelected && row === selectedBounds.startRow ? "range-top" : ""} ${rangeSelected && row === selectedBounds.endRow ? "range-bottom" : ""} ${rangeSelected && column === selectedBounds.startColumn ? "range-left" : ""} ${rangeSelected && column === selectedBounds.endColumn ? "range-right" : ""} ${typeof cell?.value === "number" ? "numeric" : ""} ${cell?.error ? "error-cell" : ""}`}
+                      className={`${selected ? "active-cell" : ""} ${rangeSelected && !previewedListFieldId ? "range-selected" : ""} ${listPreviewed ? "list-previewed" : ""} ${comparisonFields ? "comparison-different-cell" : ""} ${rangeSelected && row === selectedBounds.startRow ? "range-top" : ""} ${rangeSelected && row === selectedBounds.endRow ? "range-bottom" : ""} ${rangeSelected && column === selectedBounds.startColumn ? "range-left" : ""} ${rangeSelected && column === selectedBounds.endColumn ? "range-right" : ""} ${typeof cell?.value === "number" ? "numeric" : ""} ${cell?.error ? "error-cell" : ""}`}
+                      title={comparisonFields ? `对比不一致：${comparisonFields.join("、")}` : undefined}
                       onPointerDown={(event) => beginCellSelection(event, row, column)}
                       onPointerEnter={() => extendCellSelection(row, column)}
                       onDragStart={(event) => event.preventDefault()}
@@ -1057,17 +1170,47 @@ export default function ExcelWorkbench() {
             <button disabled={!activeFieldSet || activeFieldSetAppliedToWorkbook} onClick={() => void applyActiveFieldSetToWorkbook()}>{activeFieldSetAppliedToWorkbook ? "已应用" : workbookAppliedFieldSet ? "替换应用" : "应用字段集"}</button>
           </div>
           <div className="target-binding"><span>目标表</span><select value={activeSheet.id} onChange={(event) => selectSheet(event.target.value)} aria-label="选择当前工作表并作为字段集计算目标">{workbook.sheets.map((sheet) => <option key={sheet.id} value={sheet.id}>{sheet.name}</option>)}</select></div>
+          <section className={`comparison-control ${comparisonActive ? "active" : ""} ${comparisonSummary.different > 0 ? "has-difference" : ""}`} aria-label="表格字段对比">
+            <header><ArrowLeftRight size={13} /><strong>表格对比</strong>{comparisonActive && <span>{comparisonSummary.different > 0 ? `${comparisonSummary.different} 项差异` : "全部一致"}</span>}{comparisonWorkbookId && <button aria-label="退出表格对比" title="退出对比" onClick={clearComparison}><X size={12} /></button>}</header>
+            <label><span>工作簿</span><select value={comparisonWorkbookId} disabled={loadingComparisonWorkbookId !== null} onChange={(event) => void selectComparisonWorkbook(event.target.value)} aria-label="选择对比工作簿">
+              <option value="">选择对比工作簿…</option>
+              <option value={workbook.id}>{workbook.name}（当前）</option>
+              {resolvedComparisonWorkbook && resolvedComparisonWorkbook.id !== workbook.id && !savedWorkbooks.some((item) => item.id === resolvedComparisonWorkbook.id) && <option value={resolvedComparisonWorkbook.id}>{resolvedComparisonWorkbook.name}（已载入）</option>}
+              {savedWorkbooks.filter((item) => item.id !== workbook.id).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select></label>
+            {resolvedComparisonWorkbook && <label><span>工作表</span><select value={comparisonSheet?.id ?? ""} onChange={(event) => setComparisonSheetId(event.target.value)} aria-label="选择对比工作表">{resolvedComparisonWorkbook.sheets.map((sheet) => <option key={sheet.id} value={sheet.id}>{sheet.name}</option>)}</select></label>}
+            {loadingComparisonWorkbookId && <div className="comparison-loading">正在按需加载对比工作簿…</div>}
+            {resolvedComparisonWorkbook && comparisonIsSameTable && <div className="comparison-warning"><AlertCircle size={12} /> 请选择与当前目标表不同的工作表</div>}
+            {comparisonActive && <div className="comparison-summary"><span><i className="equal" />{comparisonSummary.equal} 一致</span><span><i className="different" />{comparisonSummary.different} 差异</span>{comparisonSummary.error > 0 && <span><i className="error" />{comparisonSummary.error} 无法比较</span>}</div>}
+          </section>
           <div className="field-list">
             {displayFields.map((field) => {
               const result = results.get(field.id);
+              const comparison = fieldComparisons.get(field.id);
+              const primaryListCount = comparison?.primaryResult?.value?.kind === "list" ? comparison.primaryResult.value.values.length : 0;
+              const comparisonListCount = comparison?.comparisonResult?.value?.kind === "list" ? comparison.comparisonResult.value.values.length : 0;
+              const primaryNumber = comparison?.primaryResult?.value?.kind === "number" ? comparison.primaryResult.value.value : null;
+              const comparisonNumber = comparison?.comparisonResult?.value?.kind === "number" ? comparison.comparisonResult.value.value : null;
               return (
-                <article key={field.id} data-field-id={field.id} className={`field-card ${field.starred ? "starred" : ""} ${field.type === "number" && !result?.error ? "result-card" : ""} ${result?.error ? "field-error" : ""} ${previewedListFieldId === field.id ? "previewing-list" : ""}`}>
+                <article key={field.id} data-field-id={field.id} className={`field-card ${field.starred ? "starred" : ""} ${field.type === "number" && !result?.error ? "result-card" : ""} ${result?.error ? "field-error" : ""} ${previewedListFieldId === field.id ? "previewing-list" : ""} ${comparison ? `comparison-${comparison.status}` : ""}`}>
                   <button className="field-interaction-layer" aria-label={field.type === "list" ? `单击显示 ${field.name} 的单元格范围，双击编辑` : `双击编辑 ${field.name}`} onClick={field.type === "list" ? () => previewListField(field) : undefined} onDoubleClick={() => openEditField(field)} />
-                  <div className="field-title"><span className={`type-pill ${field.type}`}>{field.type.toUpperCase()}</span><span className="field-name">{field.name}</span><button className={`field-star ${field.starred ? "active" : ""}`} aria-label={field.starred ? `取消 ${field.name} 的星标` : `标星并置顶 ${field.name}`} aria-pressed={Boolean(field.starred)} title={field.starred ? "取消星标" : "标星并置顶"} onClick={() => void toggleFieldStar(field)} onDoubleClick={(event) => event.stopPropagation()}><Star size={13} fill={field.starred ? "currentColor" : "none"} /></button><button className="field-delete" aria-label={`删除 ${field.name}`} onClick={() => void deleteField(field.id)} onDoubleClick={(event) => event.stopPropagation()}><Trash2 size={13} /></button></div>
+                  <div className="field-title"><span className={`type-pill ${field.type}`}>{field.type.toUpperCase()}</span><span className="field-name">{field.name}</span>{comparison && <span className={`comparison-badge ${comparison.status}`}>{comparison.status === "equal" ? "一致" : comparison.status === "different" ? "不同" : "异常"}</span>}<button className={`field-star ${field.starred ? "active" : ""}`} aria-label={field.starred ? `取消 ${field.name} 的星标` : `标星并置顶 ${field.name}`} aria-pressed={Boolean(field.starred)} title={field.starred ? "取消星标" : "标星并置顶"} onClick={() => void toggleFieldStar(field)} onDoubleClick={(event) => event.stopPropagation()}><Star size={13} fill={field.starred ? "currentColor" : "none"} /></button><button className="field-delete" aria-label={`删除 ${field.name}`} onClick={() => void deleteField(field.id)} onDoubleClick={(event) => event.stopPropagation()}><Trash2 size={13} /></button></div>
                   <div className="formula-preview"><code>{field.formula}</code></div>
                   {result?.error ? <div className="field-error-message"><AlertCircle size={12} /> {result.error}</div>
                     : result?.value?.kind === "list" ? <div className="field-result"><span>{result.value.addresses.length} 个单元格</span><strong>{result.value.addresses.length ? `${result.value.addresses[0]}:${result.value.addresses.at(-1)}` : "空列表"}</strong></div>
                     : result?.value?.kind === "number" ? <div className="result-value">{formatNumber(result.value.value)}</div> : null}
+                  {comparison?.status === "different" && <div className={`field-comparison-detail ${field.type}`}>
+                    <header><AlertCircle size={12} /><span>与对比表不一致</span></header>
+                    {field.type === "list" ? <>
+                      <div className="comparison-values"><span>当前 <strong>{primaryListCount}</strong></span><span>对比 <strong>{comparisonListCount}</strong></span></div>
+                      {comparison.primaryOnly.length > 0 && <small title={comparison.primaryOnly.map((item) => `${item.address}=${formatComparisonValue(item.value)}`).join("；")}>当前表多 {comparison.primaryOnly.length} 项：{comparison.primaryOnly.slice(0, 3).map((item) => formatComparisonValue(item.value)).join("、")}{comparison.primaryOnly.length > 3 ? "…" : ""}</small>}
+                      {comparison.comparisonOnly.length > 0 && <small title={comparison.comparisonOnly.map((item) => `${item.address}=${formatComparisonValue(item.value)}`).join("；")}>对比表多 {comparison.comparisonOnly.length} 项：{comparison.comparisonOnly.slice(0, 3).map((item) => formatComparisonValue(item.value)).join("、")}{comparison.comparisonOnly.length > 3 ? "…" : ""}</small>}
+                    </> : <>
+                      <div className="comparison-values"><span>当前 <strong>{formatNumber(primaryNumber)}</strong></span><span>对比 <strong>{formatNumber(comparisonNumber)}</strong></span></div>
+                      <small>差值（当前 − 对比）：{formatNumber(comparison.numberDelta ?? null)}</small>
+                    </>}
+                  </div>}
+                  {comparison?.status === "error" && <div className="field-comparison-detail error"><header><AlertCircle size={12} /><span>无法比较</span></header><small>{comparison.error}</small></div>}
                 </article>
               );
             })}
@@ -1075,7 +1218,7 @@ export default function ExcelWorkbench() {
             {!activeFieldSet && <button className="empty-fields" onClick={() => setIsFieldSetNameOpen(true)}><Layers3 size={22} /><strong>还没有字段集</strong><span>先创建字段集，再添加字段</span></button>}
           </div>
           <button className="new-field" onClick={activeFieldSet ? openCreateField : () => setIsFieldSetNameOpen(true)}><Plus size={15} /> {activeFieldSet ? "新建字段" : "新建字段集"}</button>
-          <div className="panel-note"><span className={`status-dot ${activeFieldSet && successCount !== activeFieldSet.fields.length ? "warning" : ""}`} /> {activeFieldSet ? `${successCount}/${activeFieldSet.fields.length} 个字段计算正常` : "等待创建字段集"}</div>
+          <div className="panel-note"><span className={`status-dot ${comparisonActive && comparisonSummary.different > 0 || activeFieldSet && successCount !== activeFieldSet.fields.length ? "warning" : ""}`} /> {comparisonActive ? `${comparisonSummary.equal}/${comparisonSummary.total} 个字段一致，${comparisonSummary.different} 个不同` : activeFieldSet ? `${successCount}/${activeFieldSet.fields.length} 个字段计算正常` : "等待创建字段集"}</div>
         </aside>
           </>}
       </section>

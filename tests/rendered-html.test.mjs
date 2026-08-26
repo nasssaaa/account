@@ -31,6 +31,7 @@ test("serves the maintenance workspace only on a loopback host", async () => {
   const localHtml = await localResponse.text();
   assert.match(localHtml, /管理员工作台 · Excel 字段解析器/);
   assert.match(localHtml, /搜索并选择字段集/);
+  assert.match(localHtml, /表格对比/);
 
   const remoteResponse = await render("http://192.168.10.20/admin");
   assert.equal(remoteResponse.status, 404);

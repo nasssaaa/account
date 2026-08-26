@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { FieldDefinition, FieldResult } from "../app/domain";
+import { compareFieldResults } from "../app/field-comparison";
+
+const listField: FieldDefinition = { id: "list", name: "明细", type: "list", formula: "A1:A3" };
+const numberField: FieldDefinition = { id: "number", name: "合计", type: "number", formula: "sum(明细)" };
+
+function list(fieldId: string, addresses: string[], values: Array<string | number | null>): FieldResult {
+  return { fieldId, value: { kind: "list", addresses, values } };
+}
+
+function number(value: number | null): FieldResult {
+  return { fieldId: "number", value: { kind: "number", value } };
+}
+
+test("List comparison ignores addresses and element order", () => {
+  const result = compareFieldResults(
+    [listField],
+    new Map([["list", list("list", ["A1", "A2", "A3"], [100, "借", 200])]]),
+    new Map([["list", list("list", ["F9", "F7", "F8"], ["借", 200, 100])]]),
+  ).get("list");
+  assert.equal(result?.status, "equal");
+  assert.deepEqual(result?.primaryOnly, []);
+});
+
+test("List comparison reports unmatched duplicate values and their source cells", () => {
+  const result = compareFieldResults(
+    [listField],
+    new Map([["list", list("list", ["A1", "A2", "A3"], [100, 100, 200])]]),
+    new Map([["list", list("list", ["C1", "C2", "C3"], [100, 300, 200])]]),
+  ).get("list");
+  assert.equal(result?.status, "different");
+  assert.deepEqual(result?.primaryOnly, [{ address: "A2", value: 100 }]);
+  assert.deepEqual(result?.comparisonOnly, [{ address: "C2", value: 300 }]);
+});
+
+test("Number comparison reports the two results and their delta", () => {
+  const result = compareFieldResults(
+    [numberField],
+    new Map([["number", number(125.5)]]),
+    new Map([["number", number(120)]]),
+  ).get("number");
+  assert.equal(result?.status, "different");
+  assert.equal(result?.numberDelta, 5.5);
+});
+
+test("Number comparison tolerates ordinary floating-point noise", () => {
+  const result = compareFieldResults(
+    [numberField],
+    new Map([["number", number(0.1 + 0.2)]]),
+    new Map([["number", number(0.3)]]),
+  ).get("number");
+  assert.equal(result?.status, "equal");
+});
+
+test("calculation errors are shown as unavailable comparisons", () => {
+  const result = compareFieldResults(
+    [numberField],
+    new Map([["number", { fieldId: "number", error: "公式错误" }]]),
+    new Map([["number", number(0)]]),
+  ).get("number");
+  assert.equal(result?.status, "error");
+  assert.equal(result?.error, "公式错误");
+});

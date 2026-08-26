@@ -146,6 +146,9 @@ button { color: inherit; font: inherit; }
 .excel-grid tbody tr:hover td.range-selected { background: rgba(22,137,216,.22); }
 .excel-grid td.list-previewed { background: rgba(39,174,150,.24); color: #d6fff7; }
 .excel-grid tbody tr:hover td.list-previewed { background: rgba(39,174,150,.31); }
+.excel-grid td.comparison-different-cell { background: rgba(190,62,62,.28); color: #ffd7d2; box-shadow: inset 0 0 0 1px rgba(244,135,122,.5); }
+.excel-grid tbody tr:hover td.comparison-different-cell { background: rgba(210,69,69,.36); }
+.excel-grid td.comparison-different-cell.active-cell { outline-color: #ff7668; }
 .excel-grid td.range-top { border-top: 2px solid #1689d8; }
 .excel-grid td.range-bottom { border-bottom: 2px solid #1689d8; }
 .excel-grid td.range-left { border-left: 2px solid #1689d8; }
@@ -202,6 +205,27 @@ button { color: inherit; font: inherit; }
 .target-binding strong { color: #ccc; font-weight: 500; }
 .target-binding select { min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; color: #ccc; font-size: 11px; }
 .target-binding button { border: 0; border-radius: 3px; background: #17496a; color: #bce3fc; font-size: 9px; }
+.comparison-control { margin-top: 7px; padding: 9px; display: grid; gap: 7px; border: 1px solid #373737; border-radius: 6px; background: #202020; }
+.comparison-control.active { border-color: #385266; background: linear-gradient(145deg, #20282d, #202020); }
+.comparison-control.has-difference { border-color: #673a38; background: linear-gradient(145deg, #2b2222, #202020); }
+.comparison-control > header { min-width: 0; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto auto; align-items: center; gap: 5px; color: #7f9caf; }
+.comparison-control > header strong { color: #c8d2d8; font-size: 10px; font-weight: 600; }
+.comparison-control > header span { color: #d47e73; font-size: 8px; }
+.comparison-control.active:not(.has-difference) > header span { color: #82c69f; }
+.comparison-control > header button { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 3px; display: grid; place-items: center; background: transparent; color: #777; }
+.comparison-control > header button:hover { color: #eee; background: #363636; }
+.comparison-control > label { min-width: 0; height: 30px; padding: 0 7px; display: grid; grid-template-columns: 42px minmax(0, 1fr); align-items: center; gap: 5px; border: 1px solid #343434; border-radius: 4px; background: #1b1b1c; }
+.comparison-control > label > span { color: #6f6f6f; font-size: 8px; }
+.comparison-control select { min-width: 0; width: 100%; border: 0; outline: 0; background: transparent; color: #c7c7c7; font-size: 10px; text-overflow: ellipsis; }
+.comparison-control select option { background: #252526; color: #ddd; }
+.comparison-loading, .comparison-warning { min-height: 26px; padding: 6px 7px; display: flex; align-items: center; gap: 5px; border-radius: 4px; color: #7f9caf; background: #1c252b; font-size: 9px; }
+.comparison-warning { color: #e08a7d; background: #302222; }
+.comparison-summary { padding-top: 7px; display: flex; flex-wrap: wrap; gap: 6px 10px; border-top: 1px solid #343434; color: #888; font-size: 8px; }
+.comparison-summary span { display: inline-flex; align-items: center; gap: 4px; }
+.comparison-summary i { width: 6px; height: 6px; border-radius: 50%; background: #777; }
+.comparison-summary i.equal { background: #63b98b; }
+.comparison-summary i.different { background: #e56e61; }
+.comparison-summary i.error { background: #d9a343; }
 .status-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(137,209,133,.08); }
 .status-dot.warning { background: #cca700; box-shadow: 0 0 0 3px rgba(204,167,0,.08); }
 .field-list { margin-top: 13px; display: grid; gap: 8px; }
@@ -209,9 +233,12 @@ button { color: inherit; font: inherit; }
 .field-card:hover { border-color: #494949; }
 .field-card.starred { border-color: #5b5130; box-shadow: 0 0 0 1px rgba(232,185,73,.06); }
 .field-card.previewing-list { border-color: #278f80; box-shadow: 0 0 0 1px rgba(39,143,128,.2); }
+.field-card.comparison-different { border-color: #75413d; background: linear-gradient(145deg, #2a2222, #202020); box-shadow: inset 3px 0 rgba(220,82,72,.56); }
+.field-card.comparison-equal { border-color: #315142; }
+.field-card.comparison-error { border-color: #66502e; }
 .field-interaction-layer { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 6px; background: transparent; }
 .field-interaction-layer:focus-visible { outline: 2px solid #1689d8; outline-offset: 1px; }
-.field-title { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 5px; }
+.field-title { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; align-items: center; gap: 5px; }
 .field-name { min-width: 0; overflow: hidden; color: #e0e0e0; font-family: var(--font-geist-mono); font-size: 12px; font-weight: 600; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .field-title svg { color: #666; }
 .field-star { position: relative; z-index: 2; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 3px; background: transparent; display: grid; place-items: center; color: #737373; cursor: pointer; }
@@ -224,6 +251,10 @@ button { color: inherit; font: inherit; }
 .type-pill { padding: 2px 5px; border-radius: 3px; font-family: var(--font-geist-mono); font-size: 9px; letter-spacing: .04em; }
 .type-pill.list { color: #72c9bc; background: #173936; }
 .type-pill.number { color: #d8a9d2; background: #40263d; }
+.comparison-badge { padding: 2px 5px; border-radius: 8px; color: #858585; background: #303030; font-size: 8px; white-space: nowrap; }
+.comparison-badge.equal { color: #8fd0ad; background: #1d3a2d; }
+.comparison-badge.different { color: #f0a095; background: #4a2927; }
+.comparison-badge.error { color: #e1b56b; background: #483821; }
 .formula-preview { width: 100%; margin: 8px 0; padding: 0; border: 0; background: transparent; text-align: left; }
 .field-card code { display: block; color: #9d9d9d; font-family: var(--font-geist-mono); font-size: 10px; line-height: 1.55; overflow-wrap: anywhere; white-space: normal; }
 .field-result { padding-top: 8px; display: flex; justify-content: space-between; border-top: 1px solid #303030; color: #707070; font-size: 10px; }
@@ -232,6 +263,15 @@ button { color: inherit; font: inherit; }
 .field-error { border-color: #5c3030; }
 .field-error-message { display: flex; align-items: flex-start; gap: 5px; padding-top: 8px; border-top: 1px solid #422a2a; color: #e08585; font-size: 10px; line-height: 1.4; }
 .result-value { color: #e9f5ec; font-family: var(--font-geist-mono); font-size: 26px; font-weight: 540; letter-spacing: -.04em; }
+.field-comparison-detail { margin-top: 9px; padding-top: 8px; display: grid; gap: 6px; border-top: 1px solid #55312f; color: #b86f67; }
+.field-comparison-detail header { display: flex; align-items: center; gap: 5px; color: #e58b80; font-size: 9px; }
+.field-comparison-detail header svg { flex: 0 0 auto; }
+.field-comparison-detail .comparison-values { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.field-comparison-detail .comparison-values span { min-width: 0; padding: 5px 6px; display: grid; gap: 2px; border: 1px solid #413333; border-radius: 4px; background: rgba(20,20,20,.34); color: #777; font-size: 8px; }
+.field-comparison-detail .comparison-values strong { overflow: hidden; color: #e6c4c0; font: 10px var(--font-geist-mono); text-overflow: ellipsis; white-space: nowrap; }
+.field-comparison-detail small { overflow: hidden; color: #b17972; font-size: 8px; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
+.field-comparison-detail.error { border-color: #574323; color: #c99f57; }
+.field-comparison-detail.error header { color: #deb46c; }
 .new-field { margin-top: 10px; width: 100%; height: 31px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px dashed #484848; border-radius: 5px; background: transparent; color: #9a9a9a; }
 .new-field:hover { color: #ddd; border-color: #666; }
 .panel-note { margin-top: 16px; display: flex; align-items: center; gap: 7px; color: #777; font-size: 10px; }

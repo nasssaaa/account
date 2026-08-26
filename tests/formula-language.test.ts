@@ -6,6 +6,7 @@ import {
   savedFormulaConditionSuggestions,
 } from "../app/formula-completion-ranking";
 import { formulaValueSyncAction } from "../app/formula-editor-sync";
+import { isFormulaPageToggleShortcut, type FormulaPageToggleKey } from "../app/formula-editor-shortcuts";
 import { diagnosticFromError, FORMULA_FUNCTIONS, FORMULA_LIST_METHODS, formulaHelpForName, syntaxDiagnostics } from "../app/formula-language";
 
 test("syntax diagnostics reports an unclosed function at the opening bracket", () => {
@@ -21,6 +22,25 @@ test("formula editor ignores stale controlled values while rapid input is pendin
   assert.equal(formulaValueSyncAction("money", "money", "money"), "acknowledge-local");
   assert.equal(formulaValueSyncAction("old", "new", null), "apply-external");
   assert.equal(formulaValueSyncAction("same", "same", null), "none");
+});
+
+test("formula editor toggles the main page with middle dot or the Backquote key", () => {
+  const key = (overrides: Partial<FormulaPageToggleKey>): FormulaPageToggleKey => ({
+    key: "",
+    code: "",
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    shiftKey: false,
+    isComposing: false,
+    repeat: false,
+    ...overrides,
+  });
+  assert.equal(isFormulaPageToggleShortcut(key({ key: "·" })), true);
+  assert.equal(isFormulaPageToggleShortcut(key({ key: "`", code: "Backquote" })), true);
+  assert.equal(isFormulaPageToggleShortcut(key({ key: "~", code: "Backquote", shiftKey: true })), false);
+  assert.equal(isFormulaPageToggleShortcut(key({ key: "·", ctrlKey: true })), false);
+  assert.equal(isFormulaPageToggleShortcut(key({ key: "·", repeat: true })), false);
 });
 
 test("formula completion regression learns functions and fields from saved formulas", () => {

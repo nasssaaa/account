@@ -29,6 +29,7 @@ import {
   type SavedWorkbookSummary, type WorkbookFieldSetBinding,
 } from "./fieldset-storage";
 import { columnToIndex, evaluateFieldSet, indexToColumn } from "./formula-engine";
+import { isFormulaPageToggleShortcut } from "./formula-editor-shortcuts";
 import FormulaEditor, { type FormulaEditorHandle } from "./FormulaEditor";
 import FormulaWiki from "./FormulaWiki";
 import { createIntrinsicFields, ensureIntrinsicFields, isIntrinsicField } from "./intrinsic-fields";
@@ -124,6 +125,7 @@ export default function ExcelWorkbench() {
   const [isWorkbookTreeExpanded, setIsWorkbookTreeExpanded] = useState(false);
   const [explorerMode, setExplorerMode] = useState<ExplorerMode>("workbook");
   const [dialog, setDialog] = useState<FieldDialogState | null>(null);
+  const [isFormulaEditorPeeked, setIsFormulaEditorPeeked] = useState(false);
   const [draft, setDraft] = useState<FieldDraft>(emptyDraft);
   const [formulaContextHelp, setFormulaContextHelp] = useState<FormulaHelp | null>(null);
   const [notice, setNotice] = useState<{ kind: "error" | "success"; text: string } | null>(null);
@@ -227,6 +229,26 @@ export default function ExcelWorkbench() {
     });
     return () => window.cancelAnimationFrame(frame);
   }, [dialog]);
+
+  useEffect(() => {
+    if (!dialog) return;
+    const toggleFormulaPage = (event: KeyboardEvent) => {
+      if (!isFormulaPageToggleShortcut(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setIsFormulaEditorPeeked((current) => {
+        if (current) window.requestAnimationFrame(() => formulaEditorRef.current?.focus());
+        return !current;
+      });
+    };
+    window.addEventListener("keydown", toggleFormulaPage, true);
+    return () => window.removeEventListener("keydown", toggleFormulaPage, true);
+  }, [dialog]);
+
+  useEffect(() => {
+    if (!dialog || !isFormulaEditorPeeked) return;
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  }, [dialog, isFormulaEditorPeeked]);
 
   useEffect(() => {
     if (!dialog) return;
@@ -759,6 +781,11 @@ export default function ExcelWorkbench() {
     setNotice({ kind: "success", text: `字段集 ${updated.name} 已更新` });
   };
 
+  const showFieldDialog = (nextDialog: FieldDialogState) => {
+    setIsFormulaEditorPeeked(false);
+    setDialog(nextDialog);
+  };
+
   const openCreateField = () => {
     if (!activeFieldSet) {
       setIsFieldSetNameOpen(true);
@@ -767,12 +794,12 @@ export default function ExcelWorkbench() {
     }
     setDraft(emptyDraft);
     setFormulaContextHelp(null);
-    setDialog({ mode: "create" });
+    showFieldDialog({ mode: "create" });
   };
   const openEditField = (field: FieldDefinition) => {
     setDraft({ name: field.name, type: field.type, formula: field.formula, remark: field.remark ?? "" });
     setFormulaContextHelp(null);
-    setDialog({ mode: "edit", fieldId: field.id, intrinsic: isIntrinsicField(field) });
+    showFieldDialog({ mode: "edit", fieldId: field.id, intrinsic: isIntrinsicField(field) });
   };
 
   const previewListField = (field: FieldDefinition) => {
@@ -1011,14 +1038,14 @@ export default function ExcelWorkbench() {
       formula: type === "list" ? `${address}:${address}` : address,
       remark: "",
     });
-    setDialog({ mode: "create" });
+    showFieldDialog({ mode: "create" });
     setContextMenu(null);
   };
 
   const openListFromSelection = () => {
     const suffix = selectedRangeAddress.toLowerCase().replace(":", "_");
     setDraft({ name: uniqueFieldName(`list_${suffix}`), type: "list", formula: selectedRangeAddress, remark: "" });
-    setDialog({ mode: "create" });
+    showFieldDialog({ mode: "create" });
     setContextMenu(null);
   };
 
@@ -1029,7 +1056,7 @@ export default function ExcelWorkbench() {
       formula: field.type === "list" ? `sum(${field.name})` : field.name,
       remark: field.remark ? `${field.remark}结果` : "",
     });
-    setDialog({ mode: "create" });
+    showFieldDialog({ mode: "create" });
     setContextMenu(null);
   };
 
@@ -1405,9 +1432,10 @@ export default function ExcelWorkbench() {
         </section>
       </div>}
 
-      {dialog && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDialog(null); }}>
-        <section className="field-dialog formula-dialog" role="dialog" aria-modal="true" aria-labelledby="field-dialog-title">
-          <header><div><span className="eyebrow">{dialog.mode === "create" ? "新建字段" : "编辑字段"}</span><h2 id="field-dialog-title">公式编辑器</h2></div><button aria-label="关闭" onClick={() => setDialog(null)}><X size={18} /></button></header>
+      {dialog && <>
+        <div className={`formula-screen ${isFormulaEditorPeeked ? "peeked" : ""}`} aria-hidden={isFormulaEditorPeeked}>
+        <section className="field-dialog formula-dialog formula-dialog-fullscreen" role="dialog" aria-modal="true" aria-labelledby="field-dialog-title">
+          <header><div><span className="eyebrow">{dialog.mode === "create" ? "新建字段" : "编辑字段"}</span><h2 id="field-dialog-title">公式编辑器</h2></div><div className="formula-screen-header-actions"><span><kbd>·</kbd> 暂看主页面</span><button aria-label="关闭" onClick={() => setDialog(null)}><X size={18} /></button></div></header>
 
           <div className="formula-dialog-meta">
             <div className="field-type-control"><span>字段类型{dialog.intrinsic && <small>（固有字段固定）</small>}</span><div className="segmented" role="group" aria-label="字段类型"><button disabled={dialog.intrinsic} aria-keyshortcuts="Alt+1" title={dialog.intrinsic ? "固有字段类型不可修改" : "切换为 List（Alt+1）"} className={draft.type === "list" ? "active" : ""} onClick={() => { setFormulaContextHelp(null); setDraft((current) => ({ ...current, type: "list" })); }}><span>List</span><kbd>Alt+1</kbd></button><button disabled={dialog.intrinsic} aria-keyshortcuts="Alt+2" title={dialog.intrinsic ? "固有字段类型不可修改" : "切换为 Number（Alt+2）"} className={draft.type === "number" ? "active" : ""} onClick={() => { setFormulaContextHelp(null); setDraft((current) => ({ ...current, type: "number" })); }}><span>Number</span><kbd>Alt+2</kbd></button></div></div>
@@ -1484,7 +1512,9 @@ export default function ExcelWorkbench() {
 
           <footer><span className="dialog-save-note">Ctrl+S 保存并更新当前字段集</span><button className="secondary" onClick={() => setDialog(null)}>取消</button><button className="primary" disabled={!canSubmitDraft} onClick={() => void submitField()}><Save size={14} /> 保存字段</button></footer>
         </section>
-      </div>}
+        </div>
+        {isFormulaEditorPeeked && <button className="formula-peek-return" onClick={() => { setIsFormulaEditorPeeked(false); window.requestAnimationFrame(() => formulaEditorRef.current?.focus()); }}><kbd>·</kbd><span>正在查看主页面</span><small>再按 · 返回公式编辑器</small></button>}
+      </>}
 
       {isFieldSetNameOpen && <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsFieldSetNameOpen(false); }}>
         <section className="name-dialog" role="dialog" aria-modal="true" aria-label="新建字段集">

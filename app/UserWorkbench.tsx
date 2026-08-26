@@ -136,9 +136,9 @@ function BalanceComparisonChart({
   comparison: BalanceCurveData;
   decimalPlaces: number;
 }) {
-  const width = 760;
-  const height = 300;
-  const plot = { left: 66, right: 22, top: 28, bottom: 54 };
+  const width = 1160;
+  const height = 440;
+  const plot = { left: 82, right: 30, top: 36, bottom: 68 };
   const series = [
     { key: "primary", label: "本表", color: "#48aee8", data: primary },
     { key: "comparison", label: "对方表", color: "#e5a260", data: comparison },
@@ -160,7 +160,8 @@ function BalanceComparisonChart({
     x: plot.left + (point.cumulativeAmount - xMinimum) / xRange * (width - plot.left - plot.right),
     y: plot.top + (yMaximum - point.balance) / yRange * (height - plot.top - plot.bottom),
   });
-  const ticks = Array.from({ length: 5 }, (_, index) => index / 4);
+  const ticks = Array.from({ length: 6 }, (_, index) => index / 5);
+  const plotBottom = height - plot.bottom;
   return <article className={`user-balance-chart ${kind}`} aria-label={`${kind === "gold" ? "金" : "款"}余额走势`}>
     <header>
       <div><strong>{kind === "gold" ? "金余额走势" : "款余额走势"}</strong><small>List 数值从大到小累计</small></div>
@@ -168,6 +169,16 @@ function BalanceComparisonChart({
     </header>
     <div className="user-chart-canvas">
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${kind === "gold" ? "金" : "款"}累计发生额与余额双折线图`}>
+        <defs>
+          {series.map((item) => <linearGradient key={item.key} id={`${kind}-${item.key}-area-gradient`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={item.color} stopOpacity="0.34" />
+            <stop offset="62%" stopColor={item.color} stopOpacity="0.11" />
+            <stop offset="100%" stopColor={item.color} stopOpacity="0" />
+          </linearGradient>)}
+          <clipPath id={`${kind}-chart-plot`}>
+            <rect x={plot.left} y={plot.top} width={width - plot.left - plot.right} height={height - plot.top - plot.bottom} />
+          </clipPath>
+        </defs>
         {ticks.map((ratio) => {
           const y = plot.top + ratio * (height - plot.top - plot.bottom);
           const value = yMaximum - ratio * yRange;
@@ -181,10 +192,15 @@ function BalanceComparisonChart({
         <text className="chart-axis-title" x={(plot.left + width - plot.right) / 2} y={height - 9} textAnchor="middle">累计发生额（大 → 小依次累加）</text>
         <text className="chart-axis-title" x={14} y={(plot.top + height - plot.bottom) / 2} textAnchor="middle" transform={`rotate(-90 14 ${(plot.top + height - plot.bottom) / 2})`}>余额</text>
         {series.map((item) => {
-          const sampled = sampleBalanceCurve(item.data.points);
+          const sampled = sampleBalanceCurve(item.data.points, 220);
           const projected = sampled.map(project);
-          return <g key={item.key} className={`chart-series ${item.key}`}>
-            <path d={smoothLinePath(projected)} fill="none" stroke={item.color} strokeWidth="3" vectorEffect="non-scaling-stroke" />
+          const linePath = smoothLinePath(projected);
+          const areaPath = projected.length === 0
+            ? ""
+            : `${linePath} L ${projected.at(-1)?.x ?? plot.left} ${plotBottom} L ${projected[0].x} ${plotBottom} Z`;
+          return <g key={item.key} className={`chart-series ${item.key}`} clipPath={`url(#${kind}-chart-plot)`}>
+            <path className="chart-area" d={areaPath} fill={`url(#${kind}-${item.key}-area-gradient)`} />
+            <path className="chart-line" d={linePath} fill="none" stroke={item.color} strokeWidth="3.4" vectorEffect="non-scaling-stroke" />
             {projected.map((point, index) => <circle key={sampled[index].step} cx={point.x} cy={point.y} r="3.2" fill={item.color}><title>{`${item.label} · 第 ${sampled[index].step} 项 · 累计发生额 ${formatNumber(sampled[index].cumulativeAmount, decimalPlaces)} · 余额 ${formatNumber(sampled[index].balance, decimalPlaces)}`}</title></circle>)}
           </g>;
         })}

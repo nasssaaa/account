@@ -1042,6 +1042,12 @@ export default function ExcelWorkbench() {
       savedAt: fieldSet.updatedAt,
     }))),
   ), [fieldSets]);
+  const currentComparisonSource = activeFieldSet && comparisonFieldSet?.name === activeFieldSet.name
+    ? `${activeFieldSet.name}（${workbook.name}）`
+    : activeFieldSet?.name ?? "当前字段集";
+  const otherComparisonSource = comparisonFieldSet && activeFieldSet?.name === comparisonFieldSet.name
+    ? `${comparisonFieldSet.name}（${resolvedComparisonWorkbook?.name ?? "对比工作簿"}）`
+    : comparisonFieldSet?.name ?? "对比字段集";
   const successCount = activeFieldSet?.fields.filter((field) => !results.get(field.id)?.error).length ?? 0;
   const contextFieldId = contextMenu?.target.kind === "field" ? contextMenu.target.fieldId : undefined;
   const contextField = contextFieldId
@@ -1278,12 +1284,12 @@ export default function ExcelWorkbench() {
                   {comparison?.status === "different" && <div className={`field-comparison-detail ${field.type}`}>
                     <header><AlertCircle size={12} /><span>与对比表不一致</span></header>
                     {field.type === "list" ? <>
-                      <div className="comparison-values"><span>当前 <strong>{primaryListCount}</strong></span><span>对比 <strong>{comparisonListCount}</strong></span></div>
-                      {comparison.primaryOnly.length > 0 && <small title={comparison.primaryOnly.map((item) => `${item.address}=${formatComparisonValue(item.value)}`).join("；")}>当前表多 {comparison.primaryOnly.length} 项：{comparison.primaryOnly.slice(0, 3).map((item) => formatComparisonValue(item.value)).join("、")}{comparison.primaryOnly.length > 3 ? "…" : ""}</small>}
-                      {comparison.comparisonOnly.length > 0 && <small title={comparison.comparisonOnly.map((item) => `${item.address}=${formatComparisonValue(item.value)}`).join("；")}>对比表多 {comparison.comparisonOnly.length} 项：{comparison.comparisonOnly.slice(0, 3).map((item) => formatComparisonValue(item.value)).join("、")}{comparison.comparisonOnly.length > 3 ? "…" : ""}</small>}
+                      <div className="comparison-values"><span title={currentComparisonSource}>{currentComparisonSource} <strong>{primaryListCount}</strong></span><span title={otherComparisonSource}>{otherComparisonSource} <strong>{comparisonListCount}</strong></span></div>
+                      {comparison.primaryOnly.length > 0 && <small title={comparison.primaryOnly.map((item) => `${item.address}=${formatComparisonValue(item.value)}`).join("；")}>仅 {currentComparisonSource} {comparison.primaryOnly.length} 项：{comparison.primaryOnly.slice(0, 3).map((item) => formatComparisonValue(item.value)).join("、")}{comparison.primaryOnly.length > 3 ? "…" : ""}</small>}
+                      {comparison.comparisonOnly.length > 0 && <small title={comparison.comparisonOnly.map((item) => `${item.address}=${formatComparisonValue(item.value)}`).join("；")}>仅 {otherComparisonSource} {comparison.comparisonOnly.length} 项：{comparison.comparisonOnly.slice(0, 3).map((item) => formatComparisonValue(item.value)).join("、")}{comparison.comparisonOnly.length > 3 ? "…" : ""}</small>}
                     </> : <>
-                      <div className="comparison-values"><span>当前 <strong>{formatNumber(primaryNumber)}</strong></span><span>对比 <strong>{formatNumber(comparisonNumber)}</strong></span></div>
-                      <small>差值（当前 − 对比）：{formatNumber(comparison.numberDelta ?? null)}</small>
+                      <div className="comparison-values"><span title={currentComparisonSource}>{currentComparisonSource} <strong>{formatNumber(primaryNumber)}</strong></span><span title={otherComparisonSource}>{otherComparisonSource} <strong>{formatNumber(comparisonNumber)}</strong></span></div>
+                      <small>差值（{currentComparisonSource} − {otherComparisonSource}）：{formatNumber(comparison.numberDelta ?? null)}</small>
                     </>}
                   </div>}
                   {comparison?.status === "error" && <div className="field-comparison-detail error"><header><AlertCircle size={12} /><span>无法比较</span></header><small>{comparison.error}</small></div>}

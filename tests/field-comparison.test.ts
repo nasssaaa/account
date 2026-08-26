@@ -217,13 +217,38 @@ test("comparison export contains matched and one-sided List details", () => {
   assert.equal(exported.listSheets[0].fieldName, "明细");
   assert.equal(exported.listSheets[0].sheetName, "明细");
   assert.deepEqual(exported.listSheets[0].rows, [
-    { 匹配状态: "仅当前表", 当前单元格: "A2", 当前值: 100, 对比单元格: "", 对比值: "" },
-    { 匹配状态: "仅对比表", 当前单元格: "", 当前值: "", 对比单元格: "H10", 对比值: 200 },
-    { 匹配状态: "两表匹配", 当前单元格: "A1", 当前值: 88.04, 对比单元格: "H9", 对比值: 88.04 },
+    { 匹配状态: "仅 当前字段集", 当前单元格: "A2", 当前值: 100, 对比单元格: "", 对比值: "" },
+    { 匹配状态: "仅 对比字段集", 当前单元格: "", 当前值: "", 对比单元格: "H10", 对比值: 200 },
+    { 匹配状态: "两字段集匹配", 当前单元格: "A1", 当前值: 88.04, 对比单元格: "H9", 对比值: 88.04 },
   ]);
   assert.equal(exported.fieldRows[0].当前表独有, 1);
   assert.equal(exported.fieldRows[0].对比表独有, 1);
   assert.ok(exported.overviewRows.some(([label, value]) => label === "List 容许误差" && value === "±1"));
+});
+
+test("comparison export disambiguates one-sided rows when both field sets share a name", () => {
+  const comparisons = compareFieldResults(
+    [listField],
+    new Map([["list", list("list", ["A1"], [100])]]),
+    new Map([["list", list("list", ["B1"], [200])]]),
+    { listTolerance: 0 },
+  );
+  const exported = buildComparisonExportData({
+    currentWorkbookName: "甲.xlsx",
+    currentSheetName: "Sheet1",
+    currentFieldSetName: "共用字段集",
+    comparisonWorkbookName: "乙.xlsx",
+    comparisonSheetName: "Sheet1",
+    comparisonFieldSetName: "共用字段集",
+    listDecimalPlaces: 2,
+    listTolerance: 0,
+    fields: [listField],
+    comparisons,
+  });
+  assert.deepEqual(exported.listSheets[0].rows.map((row) => row.匹配状态), [
+    "仅 共用字段集（甲.xlsx）",
+    "仅 共用字段集（乙.xlsx）",
+  ]);
 });
 
 test("comparison export gives each List field a unique Excel-safe worksheet", () => {

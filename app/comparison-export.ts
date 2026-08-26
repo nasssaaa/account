@@ -48,6 +48,14 @@ function resultValue(comparison: FieldComparison | undefined, side: "primary" | 
   return "";
 }
 
+function oneSidedStatus(input: ComparisonExportInput, side: "primary" | "comparison"): string {
+  const fieldSetName = (side === "primary" ? input.currentFieldSetName : input.comparisonFieldSetName).trim() || "未命名字段集";
+  const otherFieldSetName = (side === "primary" ? input.comparisonFieldSetName : input.currentFieldSetName).trim() || "未命名字段集";
+  if (fieldSetName !== otherFieldSetName) return `仅 ${fieldSetName}`;
+  const workbookName = side === "primary" ? input.currentWorkbookName : input.comparisonWorkbookName;
+  return `仅 ${fieldSetName}（${workbookName}）`;
+}
+
 function uniqueListSheetName(fieldName: string, usedNames: Set<string>): string {
   const base = fieldName.replace(/[\\/?*[\]:]/g, "_").trim() || "List字段";
   let suffix = "";
@@ -111,6 +119,8 @@ export function buildComparisonExportData(input: ComparisonExportInput): Compari
 
   const usedSheetNames = new Set(Array.from(reservedSheetNames, (name) => name.toLocaleLowerCase()));
   const listSheets: ComparisonExportData["listSheets"] = [];
+  const primaryOnlyStatus = oneSidedStatus(input, "primary");
+  const comparisonOnlyStatus = oneSidedStatus(input, "comparison");
   for (const field of input.fields) {
     const comparison = input.comparisons.get(field.id);
     if (field.type !== "list") continue;
@@ -127,7 +137,7 @@ export function buildComparisonExportData(input: ComparisonExportInput): Compari
       // One-sided differences are intentionally exported first so reconciliation starts at the top.
       for (const item of comparison.primaryOnly) {
         rows.push({
-          匹配状态: "仅当前表",
+          匹配状态: primaryOnlyStatus,
           当前单元格: item.address,
           当前值: exportCellValue(item.value),
           对比单元格: "",
@@ -136,7 +146,7 @@ export function buildComparisonExportData(input: ComparisonExportInput): Compari
       }
       for (const item of comparison.comparisonOnly) {
         rows.push({
-          匹配状态: "仅对比表",
+          匹配状态: comparisonOnlyStatus,
           当前单元格: "",
           当前值: "",
           对比单元格: item.address,
@@ -145,7 +155,7 @@ export function buildComparisonExportData(input: ComparisonExportInput): Compari
       }
       for (const match of comparison.listMatches) {
         rows.push({
-          匹配状态: "两表匹配",
+          匹配状态: "两字段集匹配",
           当前单元格: match.primary.address,
           当前值: exportCellValue(match.primary.value),
           对比单元格: match.comparison.address,

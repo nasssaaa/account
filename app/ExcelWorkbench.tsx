@@ -17,6 +17,7 @@ import {
 } from "./cell-selection";
 import type { FieldDefinition, FieldResult, FieldSet, FieldType, ParsedWorkbook } from "./domain";
 import { orderFieldsForDisplay } from "./field-order";
+import { matchFieldSetByTableName, type FieldSetNameMatch } from "./field-set-matching";
 import {
   loadFieldSets, loadSavedWorkbooks, loadViewPreferences, loadWorkbookFieldSetBindings,
   loadSavedWorkbook, openLocalDataFolder, persistFieldSet, persistViewPreferences,
@@ -114,6 +115,8 @@ export default function ExcelWorkbench() {
   const [importProgress, setImportProgress] = useState<{ current: number; total: number } | null>(null);
   const [isFieldSetNameOpen, setIsFieldSetNameOpen] = useState(false);
   const [fieldSetName, setFieldSetName] = useState("");
+  const [isFieldSetPickerOpen, setIsFieldSetPickerOpen] = useState(false);
+  const [fieldSetSearch, setFieldSetSearch] = useState("");
   const [fieldSetPendingDelete, setFieldSetPendingDelete] = useState<FieldSet | null>(null);
   const [previewedListFieldId, setPreviewedListFieldId] = useState<string | null>(null);
   const [cursorMode, setCursorMode] = useState<CursorMode>("default");
@@ -126,6 +129,8 @@ export default function ExcelWorkbench() {
   const [viewPreferences, setViewPreferences] = useState<ViewPreferences>(defaultViewPreferences);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fieldSetInputRef = useRef<HTMLInputElement>(null);
+  const fieldSetPickerRef = useRef<HTMLDivElement>(null);
+  const fieldSetSearchInputRef = useRef<HTMLInputElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
   const gridWrapRef = useRef<HTMLDivElement>(null);
   const sheetTabsRef = useRef<HTMLDivElement>(null);
@@ -228,6 +233,7 @@ export default function ExcelWorkbench() {
         setIsSettingsOpen(false);
         setDialog(null);
         setIsFieldSetNameOpen(false);
+        setIsFieldSetPickerOpen(false);
         setFieldSetPendingDelete(null);
       }
     };
@@ -242,6 +248,17 @@ export default function ExcelWorkbench() {
       window.removeEventListener("keydown", closeOnEscape);
     };
   }, []);
+
+  useEffect(() => {
+    if (!isFieldSetPickerOpen) return;
+    fieldSetSearchInputRef.current?.focus();
+    const closeOutside = (event: PointerEvent) => {
+      if (fieldSetPickerRef.current?.contains(event.target as Node)) return;
+      setIsFieldSetPickerOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, [isFieldSetPickerOpen]);
 
   useEffect(() => {
     const grid = gridWrapRef.current;
@@ -279,6 +296,11 @@ export default function ExcelWorkbench() {
   const activeSheet = workbook.sheets.find((sheet) => sheet.id === activeSheetId) ?? workbook.sheets[0];
   const boundSheet = workbook.sheets.find((sheet) => sheet.id === boundSheetId) ?? workbook.sheets[0];
   const activeFieldSet = fieldSets.find((item) => item.id === activeFieldSetId) ?? fieldSets[0];
+  const filteredFieldSets = useMemo(() => {
+    const query = fieldSetSearch.trim().normalize("NFKC").toLocaleLowerCase("zh-CN");
+    if (!query) return fieldSets;
+    return fieldSets.filter((fieldSet) => fieldSet.name.normalize("NFKC").toLocaleLowerCase("zh-CN").includes(query));
+  }, [fieldSetSearch, fieldSets]);
   const currentWorkbookBinding = workbookBindings.find((binding) => binding.workbookId === workbook.id);
   const workbookAppliedFieldSet = fieldSets.find((fieldSet) => fieldSet.id === currentWorkbookBinding?.fieldSetId);
   const activeFieldSetAppliedToWorkbook = Boolean(activeFieldSet && currentWorkbookBinding?.fieldSetId === activeFieldSet.id);
@@ -407,7 +429,10 @@ export default function ExcelWorkbench() {
     setImportProgress({ current: 1, total: files.length });
     setNotice(null);
     const imported: SavedWorkbookSummary[] = [];
+    const importedBindings: WorkbookFieldSetBinding[] = [];
     let firstWorkbook: ParsedWorkbook | null = null;
+    let firstWorkbookMatch: FieldSetNameMatch | null = null;
+    let bindingFailureCount = 0;
     const failures: Array<{ name: string; message: string }> = [];
     try {
       for (let index = 0; index < files.length; index += 1) {
@@ -418,27 +443,53 @@ export default function ExcelWorkbench() {
           const saved = await persistWorkbook(parsed, file);
           firstWorkbook ??= parsed;
           imported.push(saved);
+          const match = matchFieldSetByTableName(parsed, fieldSets);
+          if (match) {
+            const binding: WorkbookFieldSetBinding = {
+              workbookId: parsed.id,
+              fieldSetId: match.fieldSet.id,
+              sheetId: match.sheet.id,
+              updatedAt: Date.now(),
+            };
+            try {
+              await persistWorkbookFieldSetBinding(binding);
+              importedBindings.push(binding);
+              if (firstWorkbook.id === parsed.id) firstWorkbookMatch = match;
+            } catch {
+              bindingFailureCount += 1;
+            }
+          }
         } catch (error) {
           failures.push({ name: file.name, message: error instanceof Error ? error.message : "导入失败" });
         }
       }
 
       if (imported.length > 0 && firstWorkbook) {
+        const firstSheet = firstWorkbookMatch?.sheet ?? firstWorkbook.sheets[0];
         setPreviewedListFieldId(null);
         setWorkbook(firstWorkbook);
-        setActiveSheetId(firstWorkbook.sheets[0].id);
-        setBoundSheetId(firstWorkbook.sheets[0].id);
+        setActiveSheetId(firstSheet.id);
+        setBoundSheetId(firstSheet.id);
+        if (firstWorkbookMatch) setActiveFieldSetId(firstWorkbookMatch.fieldSet.id);
         setSelectedCell({ row: 0, column: 0 });
         setCellSelection({ anchor: { row: 0, column: 0 }, focus: { row: 0, column: 0 } });
         setSavedWorkbooks((current) => [
           ...imported,
           ...current.filter((item) => !imported.some((saved) => saved.id === item.id)),
         ]);
+        if (importedBindings.length > 0) {
+          setWorkbookBindings((current) => [
+            ...importedBindings,
+            ...current.filter((item) => !importedBindings.some((binding) => binding.workbookId === item.workbookId)),
+          ]);
+        }
       }
 
       const sheetCount = imported.reduce((total, record) => total + (record.sheetCount ?? 0), 0);
+      const matchSummary = importedBindings.length > 0 ? `，自动匹配 ${importedBindings.length} 个字段集` : "";
+      const bindingFailureSummary = bindingFailureCount > 0 ? `，${bindingFailureCount} 个匹配未能保存` : "";
       if (failures.length === 0) {
-        setNotice({ kind: "success", text: `已导入并保存 ${imported.length} 个工作簿，共 ${sheetCount} 个工作表` });
+        setNotice({ kind: bindingFailureCount > 0 ? "error" : "success", text: `已导入并保存 ${imported.length} 个工作簿，共 ${sheetCount} 个工作表${matchSummary}${bindingFailureSummary}` });
       } else if (imported.length > 0) {
         setNotice({ kind: "error", text: `已导入 ${imported.length} 个工作簿，${failures.length} 个失败：${failures[0].name}` });
       } else {
@@ -987,8 +1038,17 @@ export default function ExcelWorkbench() {
 
         <aside className="variable-panel">
           <div className="variable-head">
-            <div><span className="eyebrow">字段集</span><select className="fieldset-select" value={activeFieldSet?.id ?? ""} onChange={(event) => { setPreviewedListFieldId(null); setActiveFieldSetId(event.target.value); }} aria-label="选择字段集">{fieldSets.length === 0 && <option value="">尚未创建字段集</option>}{fieldSets.map((fieldSet) => <option key={fieldSet.id} value={fieldSet.id}>{fieldSet.name}</option>)}</select></div>
-            <button className="icon-button" aria-label="新建字段集" title="新建字段集" onClick={() => setIsFieldSetNameOpen(true)}><Plus size={17} /></button>
+            <div ref={fieldSetPickerRef} className="fieldset-picker"><span className="eyebrow">字段集</span><button className="fieldset-picker-trigger" aria-label="搜索并选择字段集" aria-haspopup="listbox" aria-expanded={isFieldSetPickerOpen} onClick={() => { setFieldSetSearch(""); setIsFieldSetPickerOpen((current) => !current); }}><strong>{activeFieldSet?.name ?? "尚未创建字段集"}</strong><ChevronDown size={15} /></button>
+              {isFieldSetPickerOpen && <div className="fieldset-picker-popover"><label><Search size={14} /><input ref={fieldSetSearchInputRef} value={fieldSetSearch} onChange={(event) => setFieldSetSearch(event.target.value)} onKeyDown={(event) => {
+                if (event.key === "Enter" && filteredFieldSets[0]) {
+                  event.preventDefault();
+                  setPreviewedListFieldId(null);
+                  setActiveFieldSetId(filteredFieldSets[0].id);
+                  setIsFieldSetPickerOpen(false);
+                }
+              }} placeholder="搜索字段集名称" aria-label="搜索字段集名称" /></label><div className="fieldset-picker-results" role="listbox" aria-label="字段集搜索结果">{filteredFieldSets.map((fieldSet) => <button key={fieldSet.id} role="option" aria-selected={fieldSet.id === activeFieldSet?.id} className={fieldSet.id === activeFieldSet?.id ? "active" : ""} onClick={() => { setPreviewedListFieldId(null); setActiveFieldSetId(fieldSet.id); setIsFieldSetPickerOpen(false); }}><Layers3 size={13} /><span><strong>{fieldSet.name}</strong><small>{fieldSet.fields.length} 个字段</small></span>{fieldSet.id === activeFieldSet?.id && <Check size={13} />}</button>)}{filteredFieldSets.length === 0 && <div className="fieldset-picker-empty"><Search size={16} /><span>没有匹配的字段集</span></div>}</div></div>}
+            </div>
+            <button className="icon-button" aria-label="新建字段集" title="新建字段集" onClick={() => { setIsFieldSetPickerOpen(false); setIsFieldSetNameOpen(true); }}><Plus size={17} /></button>
           </div>
           <div className={`workbook-binding-card ${activeFieldSetAppliedToWorkbook ? "applied" : ""}`}>
             <div className="workbook-binding-title"><Link2 size={13} /><span>应用到工作簿</span>{activeFieldSetAppliedToWorkbook && <em><Check size={11} /> 已绑定</em>}</div>

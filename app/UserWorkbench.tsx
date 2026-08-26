@@ -7,6 +7,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CellPrimitive, FieldDefinition, FieldResult, FieldSet, ParsedWorkbook } from "./domain";
 import { orderFieldsForDisplay } from "./field-order";
+import { matchFieldSetByTableName } from "./field-set-matching";
 import { loadPublicFieldSets } from "./fieldset-storage";
 import { evaluateFieldSet, indexToColumn } from "./formula-engine";
 import { sampleWorkbook, starterFieldSet } from "./sample-data";
@@ -15,6 +16,29 @@ import { parseExcelFile } from "./workbook-parser";
 interface ResultEntry {
   field: FieldDefinition;
   result?: FieldResult;
+}
+
+interface WorkbookSelection {
+  fieldSetId: string;
+  sheetId: string;
+  automatic: boolean;
+  source?: "workbook" | "sheet";
+  matchedName?: string;
+}
+
+function automaticSelection(workbook: ParsedWorkbook, fieldSets: readonly FieldSet[], fallbackFieldSetId: string): WorkbookSelection {
+  const match = matchFieldSetByTableName(workbook, fieldSets);
+  return match ? {
+    fieldSetId: match.fieldSet.id,
+    sheetId: match.sheet.id,
+    automatic: true,
+    source: match.source,
+    matchedName: match.matchedName,
+  } : {
+    fieldSetId: fieldSets.some((item) => item.id === fallbackFieldSetId) ? fallbackFieldSetId : fieldSets[0]?.id ?? "",
+    sheetId: workbook.sheets[0]?.id ?? "",
+    automatic: false,
+  };
 }
 
 function formatNumber(value: number | null): string {
@@ -66,6 +90,9 @@ export default function UserWorkbench() {
   const [activeSheetId, setActiveSheetId] = useState(sampleWorkbook.sheets[0].id);
   const [fieldSets, setFieldSets] = useState<FieldSet[]>([starterFieldSet]);
   const [activeFieldSetId, setActiveFieldSetId] = useState(starterFieldSet.id);
+  const [workbookSelections, setWorkbookSelections] = useState<Record<string, WorkbookSelection>>({
+    [sampleWorkbook.id]: { fieldSetId: starterFieldSet.id, sheetId: sampleWorkbook.sheets[0].id, automatic: false },
+  });
   const [isDemo, setIsDemo] = useState(true);
   const [isImporting, setIsImporting] = useState(false);
   const [importProgress, setImportProgress] = useState<{ current: number; total: number } | null>(null);
@@ -102,10 +129,45 @@ export default function UserWorkbench() {
   const healthyCount = entries.length - errorEntries.length;
   const previewColumns = activeSheet ? Math.min(activeSheet.colCount, 20) : 0;
   const previewRows = activeSheet ? activeSheet.cells.slice(0, 60) : [];
+  const activeWorkbookSelection = activeWorkbook ? workbookSelections[activeWorkbook.id] : undefined;
 
   const selectWorkbook = (workbook: ParsedWorkbook) => {
+    const stored = workbookSelections[workbook.id];
+    const selection = stored
+      && fieldSets.some((item) => item.id === stored.fieldSetId)
+      && workbook.sheets.some((item) => item.id === stored.sheetId)
+      ? stored
+      : automaticSelection(workbook, fieldSets, activeFieldSetId);
+    setWorkbookSelections((current) => ({ ...current, [workbook.id]: selection }));
     setActiveWorkbookId(workbook.id);
-    setActiveSheetId(workbook.sheets[0]?.id ?? "");
+    setActiveSheetId(selection.sheetId);
+    setActiveFieldSetId(selection.fieldSetId);
+  };
+
+  const chooseFieldSet = (fieldSetId: string) => {
+    setActiveFieldSetId(fieldSetId);
+    if (!activeWorkbook) return;
+    setWorkbookSelections((current) => ({
+      ...current,
+      [activeWorkbook.id]: {
+        fieldSetId,
+        sheetId: activeSheet?.id ?? activeWorkbook.sheets[0]?.id ?? "",
+        automatic: false,
+      },
+    }));
+  };
+
+  const chooseSheet = (sheetId: string) => {
+    setActiveSheetId(sheetId);
+    if (!activeWorkbook) return;
+    setWorkbookSelections((current) => ({
+      ...current,
+      [activeWorkbook.id]: {
+        fieldSetId: activeFieldSet?.id ?? fieldSets[0]?.id ?? "",
+        sheetId,
+        automatic: false,
+      },
+    }));
   };
 
   const importFiles = async (files?: FileList | File[]) => {
@@ -125,9 +187,26 @@ export default function UserWorkbench() {
       setImportProgress({ current: index + 1, total: selected.length });
     }
     if (imported.length > 0) {
+      const nextSelections = { ...workbookSelections };
+      for (const importedWorkbook of imported) {
+        nextSelections[importedWorkbook.id] = automaticSelection(importedWorkbook, fieldSets, activeFieldSetId);
+      }
+      const firstSelection = nextSelections[imported[0].id];
       setWorkbooks((current) => isDemo ? imported : [...current, ...imported]);
+      setWorkbookSelections(nextSelections);
       setIsDemo(false);
-      selectWorkbook(imported[0]);
+      setActiveWorkbookId(imported[0].id);
+      setActiveSheetId(firstSelection.sheetId);
+      setActiveFieldSetId(firstSelection.fieldSetId);
+      const matchedCount = imported.filter((item) => nextSelections[item.id].automatic).length;
+      if (failures.length === 0) {
+        setNotice({
+          kind: "info",
+          text: matchedCount > 0
+            ? `已根据表名自动匹配 ${matchedCount}/${imported.length} 个工作簿的字段集。`
+            : "没有找到同名字段集，请手动选择解析规则。",
+        });
+      }
     }
     if (failures.length > 0) setNotice({ kind: "error", text: failures.join("；") });
     setIsImporting(false);
@@ -139,6 +218,10 @@ export default function UserWorkbench() {
     setWorkbooks([sampleWorkbook]);
     setActiveWorkbookId(sampleWorkbook.id);
     setActiveSheetId(sampleWorkbook.sheets[0].id);
+    setActiveFieldSetId(starterFieldSet.id);
+    setWorkbookSelections({
+      [sampleWorkbook.id]: { fieldSetId: starterFieldSet.id, sheetId: sampleWorkbook.sheets[0].id, automatic: false },
+    });
     setIsDemo(true);
     setNotice(null);
   };
@@ -185,8 +268,9 @@ export default function UserWorkbench() {
           </section>
 
           <section className="user-control-section user-selectors">
-            <label><span><Layers3 size={13} /> 解析规则</span><select value={activeFieldSet?.id ?? ""} onChange={(event) => setActiveFieldSetId(event.target.value)}>{fieldSets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-            <label><span><Table2 size={13} /> 工作表</span><select value={activeSheet?.id ?? ""} onChange={(event) => setActiveSheetId(event.target.value)}>{activeWorkbook?.sheets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+            {activeWorkbookSelection?.automatic && <div className="user-auto-match"><Sparkles size={13} /><span>已根据{activeWorkbookSelection.source === "sheet" ? "工作表名称" : "文件名"}匹配 <strong>{activeFieldSet?.name}</strong></span></div>}
+            <label><span><Layers3 size={13} /> 解析规则</span><select value={activeFieldSet?.id ?? ""} onChange={(event) => chooseFieldSet(event.target.value)}>{fieldSets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+            <label><span><Table2 size={13} /> 工作表</span><select value={activeSheet?.id ?? ""} onChange={(event) => chooseSheet(event.target.value)}>{activeWorkbook?.sheets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           </section>
 
           {!isDemo && <button className="user-reset" onClick={resetDemo}><RotateCcw size={13} /> 返回示例</button>}

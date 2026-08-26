@@ -166,8 +166,27 @@ button { color: inherit; font: inherit; }
 
 .variable-panel { position: relative; background: var(--panel-2); border-left: 1px solid var(--line); padding: 15px 13px; overflow: auto; }
 .variable-head { display: flex; align-items: center; justify-content: space-between; }
-.fieldset-select { display: block; width: 220px; margin: 5px 0 0; padding: 0 20px 0 0; border: 0; outline: 0; background: transparent; color: #eee; font-size: 15px; font-weight: 600; }
-.fieldset-select option, .target-binding option { background: #252526; color: #ddd; }
+.fieldset-picker { position: relative; min-width: 0; width: calc(100% - 35px); }
+.fieldset-picker-trigger { width: 100%; height: 28px; margin-top: 3px; padding: 0 4px 0 0; border: 0; border-radius: 4px; display: grid; grid-template-columns: minmax(0, 1fr) 18px; align-items: center; background: transparent; color: #eee; text-align: left; }
+.fieldset-picker-trigger:hover, .fieldset-picker-trigger[aria-expanded="true"] { background: #2d2d2e; }
+.fieldset-picker-trigger strong { overflow: hidden; font-size: 15px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.fieldset-picker-trigger svg { color: #a8a8a8; transition: transform .14s ease; }
+.fieldset-picker-trigger[aria-expanded="true"] svg { transform: rotate(180deg); }
+.fieldset-picker-popover { position: absolute; z-index: 30; top: calc(100% + 6px); left: -5px; width: min(272px, calc(100vw - 25px)); padding: 7px; border: 1px solid #454545; border-radius: 7px; background: #252526; box-shadow: 0 18px 48px rgba(0,0,0,.52); }
+.fieldset-picker-popover > label { height: 31px; padding: 0 8px; display: flex; align-items: center; gap: 7px; border: 1px solid #3e3e42; border-radius: 5px; background: #1d1d1e; color: #777; }
+.fieldset-picker-popover > label:focus-within { border-color: #1689d8; box-shadow: 0 0 0 1px rgba(22,137,216,.18); }
+.fieldset-picker-popover input { min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; color: #ddd; font-size: 12px; }
+.fieldset-picker-popover input::placeholder { color: #666; }
+.fieldset-picker-results { max-height: 248px; margin-top: 6px; display: grid; gap: 2px; overflow-y: auto; overscroll-behavior: contain; }
+.fieldset-picker-results > button { width: 100%; min-height: 40px; padding: 6px 7px; border: 0; border-radius: 4px; display: grid; grid-template-columns: 17px minmax(0, 1fr) 16px; align-items: center; gap: 6px; background: transparent; color: #8c8c8c; text-align: left; }
+.fieldset-picker-results > button:hover, .fieldset-picker-results > button.active { background: #313135; color: #ddd; }
+.fieldset-picker-results > button.active { box-shadow: inset 2px 0 #1689d8; }
+.fieldset-picker-results > button > span { min-width: 0; display: grid; gap: 3px; }
+.fieldset-picker-results > button strong { overflow: hidden; color: inherit; font-size: 12px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+.fieldset-picker-results > button small { color: #777; font-size: 10px; }
+.fieldset-picker-results > button > svg:last-child { color: #63b3e5; }
+.fieldset-picker-empty { min-height: 82px; display: grid; place-content: center; justify-items: center; gap: 6px; color: #777; font-size: 11px; }
+.target-binding option { background: #252526; color: #ddd; }
 .workbook-binding-card { margin-top: 13px; padding: 9px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; border: 1px solid #383838; border-radius: 6px; background: #202020; }
 .workbook-binding-card.applied { border-color: #315e4b; background: #1e2924; }
 .workbook-binding-title { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; color: #858585; font-size: 9px; }
@@ -642,6 +661,9 @@ button { color: inherit; font: inherit; }
 .user-workbook-list button.active { border-color: #30473d; background: #1d2d27; color: #c5ebd7; }
 .user-workbook-list button.active svg { color: var(--user-accent); }
 .user-selectors { display: grid; gap: 12px; }
+.user-auto-match { min-height: 34px; padding: 7px 8px; display: flex; align-items: center; gap: 7px; border: 1px solid rgba(66,184,131,.24); border-radius: 6px; color: #81bd9f; background: rgba(66,184,131,.07); font-size: 9px; line-height: 1.45; }
+.user-auto-match svg { flex: 0 0 auto; color: #51c48d; }
+.user-auto-match strong { color: #bce8d2; font-weight: 600; }
 .user-selectors label { display: grid; gap: 6px; }
 .user-selectors label > span { display: flex; align-items: center; gap: 6px; color: #7d8c95; font-size: 9px; }
 .user-selectors select { width: 100%; height: 35px; padding: 0 30px 0 10px; border: 1px solid #303d45; border-radius: 6px; background: #182027; color: #d7e0e4; font-size: 10px; }

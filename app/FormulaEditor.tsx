@@ -4,7 +4,8 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import type { editor as MonacoEditor, languages as MonacoLanguages } from "monaco-editor";
 import type { FieldType } from "./domain";
 import {
-  formulaCompletionSortText, formulaCompletionUsageKey, recordFormulaCompletionUsage,
+  formulaCompletionSortText, formulaCompletionUsageKey, formulaConditionCompletionUsage, learnedFormulaFunctionSnippet,
+  savedFormulaConditionSuggestions,
   type FormulaCompletionKind, type FormulaCompletionUsage,
 } from "./formula-completion-ranking";
 import { formulaValueSyncAction } from "./formula-editor-sync";
@@ -29,7 +30,6 @@ interface FormulaEditorProps {
   completionUsage: FormulaCompletionUsage;
   onChange: (value: string) => void;
   onSave: () => void;
-  onCompletionUsageChange: (usage: FormulaCompletionUsage) => void;
   onContextHelpChange: (help: FormulaHelp | null) => void;
 }
 
@@ -121,7 +121,6 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
   const pendingLocalValueRef = useRef<string | null>(null);
   const focusWhenReadyRef = useRef(false);
   const pendingFindActionRef = useRef<"find" | "replace" | null>(null);
-  const completionUsageRef = useRef(props.completionUsage);
   const latestRef = useRef(props);
 
   useImperativeHandle(forwardedRef, () => ({
@@ -147,7 +146,6 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
 
   useEffect(() => {
     latestRef.current = props;
-    completionUsageRef.current = props.completionUsage;
   }, [props]);
 
   useEffect(() => {
@@ -226,16 +224,6 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
         });
       }
 
-      const completionCommandId = "excel-formula.record-completion-usage";
-      disposables.push(monaco.editor.registerCommand(completionCommandId, (_accessor, key: string, triggerNext = false) => {
-        const nextUsage = recordFormulaCompletionUsage(completionUsageRef.current, key);
-        completionUsageRef.current = nextUsage;
-        latestRef.current.onCompletionUsageChange(nextUsage);
-        if (triggerNext) {
-          window.setTimeout(() => editorRef.current?.trigger("formula-completion", "editor.action.triggerSuggest", {}));
-        }
-      }));
-
       disposables.push(monaco.languages.registerCompletionItemProvider("excel-formula", {
         triggerCharacters: ["(", "[", ",", ":", ".", " "],
         provideCompletionItems(model, position) {
@@ -252,18 +240,18 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               label,
               query: word.word,
               basePriority,
-              usage: completionUsageRef.current[key],
+              usage: current.completionUsage[key],
             });
           };
+          const learnedSortText = (
+            label: string,
+            basePriority: string,
+            usage: ReturnType<typeof formulaConditionCompletionUsage>,
+          ) => formulaCompletionSortText({ label, query: word.word, basePriority, usage });
           const staticSortText = (label: string, basePriority: string) => formulaCompletionSortText({
             label,
             query: word.word,
             basePriority,
-          });
-          const usageCommand = (kind: FormulaCompletionKind, label: string, triggerNext = false) => ({
-            id: completionCommandId,
-            title: "记录公式补全使用频率",
-            arguments: [formulaCompletionUsageKey(kind, label), triggerNext],
           });
           const activeCall = activeFormulaCall(prefix);
           const activeArgument = activeCall ? activeCall.args.length - 1 : -1;
@@ -342,13 +330,34 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
                 insertText: lambdaSnippet,
                 insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
                 detail: `${activeCall.isMethod ? "List." : ""}${activeCall.name}() 行条件，可用 row.A 访问同行其他列`,
-                sortText: "0_lambda",
+                sortText: learnedSortText(
+                  lambdaLabel,
+                  "0_lambda",
+                  formulaConditionCompletionUsage(current.completionUsage, activeCall.name, activeCall.isMethod, "lambda"),
+                ),
                 range,
               });
             }
-            for (const condition of FORMULA_CONDITIONS) {
+            const defaultConditionLabels = new Set(FORMULA_CONDITIONS.map((condition) => condition.label.toLocaleLowerCase()));
+            const learnedConditions = rowParameter ? [] : savedFormulaConditionSuggestions(current.completionUsage)
+              .filter((label) => !defaultConditionLabels.has(label.toLocaleLowerCase()))
+              .map((label) => ({ label, description: "来自已保存字段公式" }));
+            for (const condition of [...learnedConditions, ...FORMULA_CONDITIONS]) {
               const label = rowParameter ? condition.label.replace(/\bvalue\b/g, targetValue) : condition.label;
-              suggestions.push({ label, kind: monaco.languages.CompletionItemKind.Keyword, insertText: label, detail: condition.description, range });
+              suggestions.push({
+                label,
+                kind: monaco.languages.CompletionItemKind.Keyword,
+                insertText: label,
+                detail: condition.description,
+                sortText: rowParameter
+                  ? staticSortText(label, "1_condition")
+                  : learnedSortText(
+                    label,
+                    "1_condition",
+                    formulaConditionCompletionUsage(current.completionUsage, activeCall?.name ?? "filter", activeCall?.isMethod ?? false, "legacy", condition.label),
+                  ),
+                range,
+              });
             }
             if (rowParameter) {
               const referenceSuffix = prefix.match(new RegExp(`${rowParameter}\\.[A-Z]*$`, "i"))?.[0];
@@ -410,12 +419,11 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               suggestions.push({
                 label: item.name,
                 kind: monaco.languages.CompletionItemKind.Method,
-                insertText: item.methodSnippet ?? item.snippet,
+                insertText: learnedFormulaFunctionSnippet(item.name, item.methodSnippet ?? item.snippet, current.completionUsage, true),
                 insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
                 detail: item.methodSignature ?? item.signature,
                 documentation: `${item.description}\n\n返回：${item.returns}`,
                 sortText: rankedSortText("method", item.name, "0_method"),
-                command: usageCommand("method", item.name),
                 range,
               });
             }
@@ -424,7 +432,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
             for (const item of FORMULA_FUNCTIONS.filter((entry) => entry.invocation !== "list-method" && entry.availableFor.includes(suggestionType))) {
               const insertText = item.name === "if" && suggestionType === "list"
                 ? "if(${1:I5} is number, ${2:A1:A10}, ${3:B1:B10})"
-                : item.snippet;
+                : learnedFormulaFunctionSnippet(item.name, item.snippet, current.completionUsage, false);
               suggestions.push({
                 label: item.name,
                 kind: monaco.languages.CompletionItemKind.Function,
@@ -433,12 +441,11 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
                 detail: item.signature,
                 documentation: item.description,
                 sortText: rankedSortText("function", item.name, "1_function"),
-                command: usageCommand("function", item.name),
                 range,
               });
             }
             for (const field of current.fields.filter((item) => item.type === suggestionType)) {
-              suggestions.push({ label: field.name, kind: monaco.languages.CompletionItemKind.Variable, insertText: field.name, detail: `${suggestionType.toUpperCase()} · ${field.preview}`, documentation: field.formula, sortText: rankedSortText("field", field.name, "0_field"), command: usageCommand("field", field.name), range });
+              suggestions.push({ label: field.name, kind: monaco.languages.CompletionItemKind.Variable, insertText: field.name, detail: `${suggestionType.toUpperCase()} · ${field.preview}`, documentation: field.formula, sortText: rankedSortText("field", field.name, "0_field"), range });
             }
             if (suggestionType === "list") {
               suggestions.push({ label: "[]", kind: monaco.languages.CompletionItemKind.Snippet, insertText: listLiteralSnippet, insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet, detail: "List 字面量，可组合单元格、范围和 List 字段；留空即为空列表", sortText: staticSortText("[]", "0_list_literal"), range });
@@ -457,7 +464,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
             for (const item of FORMULA_FUNCTIONS.filter((entry) => entry.invocation !== "list-method" && entry.availableFor.includes(suggestionType))) {
               const insertText = item.name === "if" && suggestionType === "list"
                 ? "if(${1:I5} is number, ${2:A1:A10}, ${3:B1:B10})"
-                : item.snippet;
+                : learnedFormulaFunctionSnippet(item.name, item.snippet, current.completionUsage, false);
               suggestions.push({
                 label: item.name,
                 kind: monaco.languages.CompletionItemKind.Function,
@@ -467,7 +474,9 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
                 documentation: `${item.description}\n\n返回：${item.returns}`,
                 sortText: rankedSortText("function", item.name, "0_function"),
                 filterText: item.name,
-                command: usageCommand("function", item.name, ["sum", "average", "count", "min", "max"].includes(item.name)),
+                command: ["sum", "average", "count", "min", "max"].includes(item.name)
+                  ? { id: "editor.action.triggerSuggest", title: "继续补全 List 字段" }
+                  : undefined,
                 range,
               });
             }
@@ -475,7 +484,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
               ? current.fields.filter((field) => field.type === "list")
               : current.fieldType === "number" ? current.fields : [];
             for (const field of fieldCandidates) {
-              suggestions.push({ label: field.name, kind: monaco.languages.CompletionItemKind.Variable, insertText: field.name, detail: `${field.type.toUpperCase()} · ${field.preview}`, documentation: field.formula, sortText: rankedSortText("field", field.name, "1_field"), filterText: listArgumentContext ? `list ${field.name}` : field.name, command: usageCommand("field", field.name), range });
+              suggestions.push({ label: field.name, kind: monaco.languages.CompletionItemKind.Variable, insertText: field.name, detail: `${field.type.toUpperCase()} · ${field.preview}`, documentation: field.formula, sortText: rankedSortText("field", field.name, "1_field"), filterText: listArgumentContext ? `list ${field.name}` : field.name, range });
             }
             if (current.fieldType === "list" || listArgumentContext) {
               suggestions.push({ label: "[]", kind: monaco.languages.CompletionItemKind.Snippet, insertText: listLiteralSnippet, insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet, detail: "List 字面量，可组合单元格、范围和 List 字段；[] 表示空列表", sortText: staticSortText("[]", "0_list_literal"), range });
@@ -688,7 +697,7 @@ const FormulaEditor = forwardRef<FormulaEditorHandle, FormulaEditorProps>(functi
     }));
   }, [props.diagnostics]);
 
-  return <div className="monaco-formula-shell"><div ref={containerRef} className="monaco-formula-editor" /><div className="formula-editor-status"><span>Enter / Tab 接受补全</span><span>常用补全自动置顶</span><span>Ctrl+Space 主动提示</span><span>Ctrl+F / Ctrl+H 查找替换</span><span>Ctrl+S 保存</span></div></div>;
+  return <div className="monaco-formula-shell"><div ref={containerRef} className="monaco-formula-editor" /><div className="formula-editor-status"><span>Enter / Tab 接受补全</span><span>根据已保存公式学习</span><span>Ctrl+Space 主动提示</span><span>Ctrl+F / Ctrl+H 查找替换</span><span>Ctrl+S 保存</span></div></div>;
 });
 
 export default FormulaEditor;

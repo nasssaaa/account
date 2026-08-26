@@ -10,6 +10,23 @@ export interface SelectionBounds {
   endColumn: number;
 }
 
+export function wasdNavigationDelta(key: string): CellPosition | null {
+  switch (key.toLowerCase()) {
+    case "w": return { row: -1, column: 0 };
+    case "a": return { row: 0, column: -1 };
+    case "s": return { row: 1, column: 0 };
+    case "d": return { row: 0, column: 1 };
+    default: return null;
+  }
+}
+
+export function moveCellPosition(position: CellPosition, delta: CellPosition, rowCount: number, columnCount: number): CellPosition {
+  return {
+    row: Math.max(0, Math.min(Math.max(0, rowCount - 1), position.row + delta.row)),
+    column: Math.max(0, Math.min(Math.max(0, columnCount - 1), position.column + delta.column)),
+  };
+}
+
 export function normalizeSelection(selection: CellSelection): SelectionBounds {
   return {
     startRow: Math.min(selection.anchor.row, selection.focus.row),

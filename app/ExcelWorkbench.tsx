@@ -8,11 +8,12 @@ import {
 } from "lucide-react";
 import {
   useDeferredValue, useEffect, useMemo, useRef, useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
-  normalizeSelection, selectionAddress, selectionIncludes, selectionSize, selectionToTsv,
+  moveCellPosition, normalizeSelection, selectionAddress, selectionIncludes, selectionSize, selectionToTsv, wasdNavigationDelta,
   type CellSelection,
 } from "./cell-selection";
 import { downloadComparisonExcel } from "./comparison-export";
@@ -154,6 +155,7 @@ export default function ExcelWorkbench() {
   const fieldSetSearchInputRef = useRef<HTMLInputElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
   const gridWrapRef = useRef<HTMLDivElement>(null);
+  const gridTableRef = useRef<HTMLTableElement>(null);
   const sheetTabsRef = useRef<HTMLDivElement>(null);
   const fieldNameInputRef = useRef<HTMLInputElement>(null);
   const formulaEditorRef = useRef<FormulaEditorHandle>(null);
@@ -1117,6 +1119,35 @@ export default function ExcelWorkbench() {
   const displayColumnCount = Math.min(Math.max(activeSheet.colCount, viewPreferences.fillBlankGrid ? 5 : 1), 30);
   const displayRowCount = Math.min(Math.max(activeSheet.rowCount, viewPreferences.fillBlankGrid ? 28 : 1), 300);
   const gridContentWidth = displayColumnCount * 112 + 42;
+  const revealGridCell = (row: number, column: number) => {
+    window.requestAnimationFrame(() => {
+      const grid = gridWrapRef.current;
+      const cell = grid?.querySelector<HTMLElement>(`[data-cell-row="${row}"][data-cell-column="${column}"]`);
+      if (!grid || !cell) return;
+      const gridRect = grid.getBoundingClientRect();
+      const cellRect = cell.getBoundingClientRect();
+      const topBoundary = gridRect.top + 22 * interfaceScale;
+      const bottomBoundary = gridRect.bottom - 12 * interfaceScale;
+      const leftBoundary = gridRect.left + 42 * interfaceScale;
+      const rightBoundary = gridRect.right - 12 * interfaceScale;
+      if (cellRect.top < topBoundary) grid.scrollTop += uiZoomCoordinate(cellRect.top - topBoundary, viewPreferences.zoomPercent);
+      else if (cellRect.bottom > bottomBoundary) grid.scrollTop += uiZoomCoordinate(cellRect.bottom - bottomBoundary, viewPreferences.zoomPercent);
+      if (cellRect.left < leftBoundary) grid.scrollLeft += uiZoomCoordinate(cellRect.left - leftBoundary, viewPreferences.zoomPercent);
+      else if (cellRect.right > rightBoundary) grid.scrollLeft += uiZoomCoordinate(cellRect.right - rightBoundary, viewPreferences.zoomPercent);
+    });
+  };
+  const handleGridKeyDown = (event: ReactKeyboardEvent<HTMLTableElement>) => {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.nativeEvent.isComposing) return;
+    const delta = wasdNavigationDelta(event.key);
+    if (!delta) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const next = moveCellPosition(selectedCell, delta, displayRowCount, displayColumnCount);
+    setPreviewedListFieldId(null);
+    setSelectedCell(next);
+    setCellSelection((current) => event.shiftKey ? { anchor: current.anchor, focus: next } : { anchor: next, focus: next });
+    revealGridCell(next.row, next.column);
+  };
   const displayFields = useMemo(() => orderFieldsForDisplay(activeFieldSet?.fields ?? []), [activeFieldSet]);
   const formulaCompletionUsage = useMemo(() => buildFormulaCompletionUsage(
     fieldSets.flatMap((fieldSet) => fieldSet.fields.map((field) => ({
@@ -1279,7 +1310,7 @@ export default function ExcelWorkbench() {
         <section className="sheet-stage">
           <div className="sheet-toolbar"><div className="cell-reference">{selectedRangeAddress}</div><div className="formula-bar"><FunctionSquare size={16} /><span>{selectedCellData?.formula ? `=${selectedCellData.formula}` : selectedCellData?.display ?? ""}</span>{selectedRangeSize > 1 && <small>{selectedRangeSize} 个单元格</small>}</div></div>
           <div ref={gridWrapRef} className="grid-wrap">
-            <table className="excel-grid live-grid" style={{ minWidth: gridContentWidth }}>
+            <table ref={gridTableRef} className="excel-grid live-grid" role="grid" tabIndex={0} aria-label="Excel 表格，使用 W A S D 移动当前单元格" aria-keyshortcuts="W A S D" onKeyDown={handleGridKeyDown} style={{ minWidth: gridContentWidth }}>
               <thead><tr className="column-letters"><th className="corner" />{Array.from({ length: displayColumnCount }, (_, column) => <th key={column}>{indexToColumn(column)}</th>)}</tr></thead>
               <tbody>
                 {Array.from({ length: displayRowCount }, (_, row) => (
@@ -1298,7 +1329,7 @@ export default function ExcelWorkbench() {
                       data-cell-column={column}
                       className={`${selected ? "active-cell" : ""} ${rangeSelected && !previewedListFieldId ? "range-selected" : ""} ${listPreviewed ? "list-previewed" : ""} ${comparisonMatched ? "comparison-matched-cell" : ""} ${comparisonFields ? "comparison-different-cell" : ""} ${rangeSelected && row === selectedBounds.startRow ? "range-top" : ""} ${rangeSelected && row === selectedBounds.endRow ? "range-bottom" : ""} ${rangeSelected && column === selectedBounds.startColumn ? "range-left" : ""} ${rangeSelected && column === selectedBounds.endColumn ? "range-right" : ""} ${typeof cell?.value === "number" ? "numeric" : ""} ${cell?.error ? "error-cell" : ""}`}
                       title={comparisonFields ? `对比不一致：${comparisonFields.join("、")}` : comparisonMatchedFields ? `List 已匹配：${comparisonMatchedFields.join("、")}` : undefined}
-                      onPointerDown={(event) => beginCellSelection(event, row, column)}
+                      onPointerDown={(event) => { gridTableRef.current?.focus({ preventScroll: true }); beginCellSelection(event, row, column); }}
                       onPointerEnter={() => extendCellSelection(row, column)}
                       onDragStart={(event) => event.preventDefault()}
                     >{cell?.display ?? ""}</td>;

@@ -55,8 +55,8 @@ interface LegacyLocalDatabase extends DBSchema {
   };
 }
 
-const apiBase = "http://127.0.0.1:3210/api";
-const requiredFileServiceApiVersion = 3;
+const localApiBase = "http://127.0.0.1:3210/api";
+const requiredFileServiceApiVersion = 4;
 const legacyMigrationMarker = "excel-parser-file-migration-complete-v1";
 let legacyDatabasePromise: Promise<IDBPDatabase<LegacyLocalDatabase>> | null = null;
 
@@ -100,6 +100,9 @@ function jsonReviver(_key: string, value: unknown): unknown {
 async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
+    const apiBase = typeof window === "undefined"
+      ? localApiBase
+      : `http://${window.location.hostname || "127.0.0.1"}:3210/api`;
     response = await fetch(`${apiBase}${path}`, init);
   } catch {
     throw new Error("本地文件服务未启动，请关闭启动窗口后重新运行“启动本地服务.cmd”");
@@ -200,6 +203,11 @@ export async function loadFieldSets(): Promise<FieldSet[]> {
     await apiRequest(`/fieldsets/${encodeURIComponent(fieldSet.id)}`, { method: "PUT", ...jsonBody(fieldSet) });
   }
   return collapsed.fieldSets;
+}
+
+export async function loadPublicFieldSets(): Promise<FieldSet[]> {
+  const fieldSets = await apiRequest<FieldSet[]>("/public/fieldsets");
+  return collapseFieldSetVersions(fieldSets).fieldSets;
 }
 
 export async function persistFieldSet(fieldSet: FieldSet): Promise<void> {

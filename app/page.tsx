@@ -1,5 +1,5 @@
-import ExcelWorkbench from "./ExcelWorkbench";
+import UserWorkbench from "./UserWorkbench";
 
 export default function Home() {
-  return <ExcelWorkbench />;
+  return <UserWorkbench />;
 }

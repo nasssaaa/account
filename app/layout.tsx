@@ -15,11 +15,13 @@ const geistMono = Geist_Mono({
 
 export async function generateMetadata(): Promise<Metadata> {
   const requestHeaders = await headers();
-  const host = requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host") ?? "localhost:3000";
-  const protocol = requestHeaders.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
-  const origin = `${protocol}://${host}`;
-  const description = "导入 Excel，创建可复用字段集，并通过 List 与 Number 公式完成跨表计算。";
-  const image = `${origin}/og.png`;
+  const host = requestHeaders.get("host") ?? "localhost:3000";
+  const hostName = (() => { try { return new URL(`http://${host}`).hostname.replace(/^\[|\]$/g, ""); } catch { return ""; } })();
+  const isLoopback = hostName === "localhost" || hostName === "::1" || hostName.startsWith("127.");
+  const configuredOrigin = process.env.NEXT_PUBLIC_SITE_ORIGIN?.replace(/\/$/, "");
+  const trustedOrigin = configuredOrigin || (isLoopback ? `http://${host}` : null);
+  const description = "导入 Excel，选择管理员配置的字段集，快速完成工作表计算并导出解析结果。";
+  const image = trustedOrigin ? `${trustedOrigin}/og.png` : null;
 
   return {
     title: "Excel 字段解析器",
@@ -30,13 +32,13 @@ export async function generateMetadata(): Promise<Metadata> {
       description,
       type: "website",
       locale: "zh_CN",
-      images: [{ url: image, width: 1200, height: 630, alt: "Excel 字段解析器工作台" }],
+      images: image ? [{ url: image, width: 1200, height: 630, alt: "Excel 数据解析中心" }] : undefined,
     },
     twitter: {
       card: "summary_large_image",
       title: "Excel 字段解析器",
       description,
-      images: [image],
+      images: image ? [image] : undefined,
     },
   };
 }

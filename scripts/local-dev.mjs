@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
+import { isLoopbackAddress, isPublicApiRead } from "./local-access.mjs";
 import { readWorkbookNameFromRecord } from "./workbook-summary.mjs";
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
@@ -17,18 +18,27 @@ const recycleRoot = path.join(dataRoot, "回收站");
 const fieldSetsPath = path.join(dataRoot, "字段集.json");
 const bindingsPath = path.join(dataRoot, "工作簿字段集绑定.json");
 const preferencesPath = path.join(dataRoot, "界面设置.json");
-const apiHost = "127.0.0.1";
+const apiHost = "0.0.0.0";
 const apiPort = 3210;
 const maxJsonBytes = 256 * 1024 * 1024;
 const maxExcelBytes = 35 * 1024 * 1024;
-const allowedOrigins = new Set(["http://127.0.0.1:3000", "http://localhost:3000"]);
-const apiVersion = 3;
+const apiVersion = 4;
 const workbookRecordFileName = "工作簿.json";
 const workbookSummaryFileName = "工作簿信息.json";
 
+function isAllowedWorkbenchOrigin(origin) {
+  if (!origin) return true;
+  try {
+    const url = new URL(origin);
+    return url.protocol === "http:" && url.port === "3000";
+  } catch {
+    return false;
+  }
+}
+
 function setCors(request, response) {
   const origin = request.headers.origin;
-  if (origin && allowedOrigins.has(origin)) response.setHeader("Access-Control-Allow-Origin", origin);
+  if (origin && isAllowedWorkbenchOrigin(origin)) response.setHeader("Access-Control-Allow-Origin", origin);
   response.setHeader("Access-Control-Allow-Methods", "GET, PUT, POST, DELETE, OPTIONS");
   response.setHeader("Access-Control-Allow-Headers", "Content-Type");
   response.setHeader("Vary", "Origin");
@@ -169,8 +179,8 @@ async function handleApi(request, response) {
     return;
   }
   const origin = request.headers.origin;
-  if (origin && !allowedOrigins.has(origin)) {
-    sendJson(response, 403, { error: "只允许本机工作台访问文件服务" });
+  if (origin && !isAllowedWorkbenchOrigin(origin)) {
+    sendJson(response, 403, { error: "只允许 Excel 解析器页面访问文件服务" });
     return;
   }
 
@@ -181,8 +191,20 @@ async function handleApi(request, response) {
     return;
   }
 
+  const isLocalRequest = isLoopbackAddress(request.socket.remoteAddress);
+  const isPublicRead = isPublicApiRead(request.method, parts);
+  if (!isLocalRequest && !isPublicRead) {
+    sendJson(response, 403, { error: "管理员维护接口仅允许服务器本机访问" });
+    return;
+  }
+
   if (request.method === "GET" && parts[1] === "health") {
-    sendJson(response, 200, { ok: true, apiVersion, dataPath: dataRoot });
+    sendJson(response, 200, { ok: true, apiVersion, ...(isLocalRequest ? { dataPath: dataRoot } : {}) });
+    return;
+  }
+
+  if (request.method === "GET" && parts[1] === "public" && parts[2] === "fieldsets") {
+    sendJson(response, 200, await readJson(fieldSetsPath, []));
     return;
   }
 
@@ -344,6 +366,7 @@ await new Promise((resolve, reject) => {
   server.listen(apiPort, apiHost, resolve);
 });
 console.log(`本地文件存储：${dataRoot}`);
+console.log("管理员工作台仅允许通过 http://127.0.0.1:3000/admin 在本机访问。");
 
 if (process.env.EXCEL_PARSER_STORAGE_ONLY === "1") {
   await new Promise(() => {});

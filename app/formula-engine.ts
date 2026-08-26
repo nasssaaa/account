@@ -443,6 +443,56 @@ function splitTopLevelArguments(source: string): string[] {
   return argumentsList;
 }
 
+function splitTopLevelListAddition(source: string): string[] | null {
+  const operands: string[] = [];
+  let start = 0;
+  let roundDepth = 0;
+  let squareDepth = 0;
+  let quote: "'" | '"' | null = null;
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index];
+    if (quote) {
+      if (character === quote && source[index - 1] !== "\\") quote = null;
+      continue;
+    }
+    if (character === "'" || character === '"') quote = character;
+    else if (character === "(") roundDepth += 1;
+    else if (character === ")") roundDepth = Math.max(0, roundDepth - 1);
+    else if (character === "[") squareDepth += 1;
+    else if (character === "]") squareDepth = Math.max(0, squareDepth - 1);
+    else if (character === "+" && roundDepth === 0 && squareDepth === 0) {
+      operands.push(source.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  if (operands.length === 0) return null;
+  operands.push(source.slice(start).trim());
+  return operands;
+}
+
+function unwrapParenthesizedListExpression(source: string): string | null {
+  if (!source.startsWith("(")) return null;
+  let depth = 0;
+  let quote: "'" | '"' | null = null;
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index];
+    if (quote) {
+      if (character === quote && source[index - 1] !== "\\") quote = null;
+      continue;
+    }
+    if (character === "'" || character === '"') {
+      quote = character;
+      continue;
+    }
+    if (character === "(") depth += 1;
+    else if (character === ")") {
+      depth -= 1;
+      if (depth === 0) return index === source.length - 1 ? source.slice(1, -1).trim() : null;
+    }
+  }
+  return null;
+}
+
 function unwrapListLiteral(source: string): string | null {
   if (!source.startsWith("[")) return null;
   let depth = 0;
@@ -542,6 +592,26 @@ const EXCEL_MAX_ROW = 1_048_576;
 
 export function resolveList(formula: string, sheet: ParsedSheet, resolveSymbol?: SymbolResolver): ListValue {
   const source = formula.trim().replace(/;$/, "").trim();
+
+  const additionOperands = splitTopLevelListAddition(source);
+  if (additionOperands) {
+    if (additionOperands.some((operand) => !operand)) {
+      throw new Error("List + 的左右两侧都需要 List 表达式");
+    }
+    const addresses: string[] = [];
+    const values: CellPrimitive[] = [];
+    for (let index = 0; index < additionOperands.length; index += 1) {
+      try {
+        const operand = resolveList(additionOperands[index], sheet, resolveSymbol);
+        addresses.push(...operand.addresses);
+        values.push(...operand.values);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new Error(`List + 的第 ${index + 1} 项必须返回 List：${message}`);
+      }
+    }
+    return { kind: "list", addresses, values };
+  }
 
   const chainedMethod = source.match(/^([\s\S]+)\.\s*(dropFirst|dropLast|offset|signedBy|filter|map)\s*\(([\s\S]*)\)$/i);
   if (chainedMethod) {
@@ -809,15 +879,18 @@ export function resolveList(formula: string, sheet: ParsedSheet, resolveSymbol?:
     return { kind: "list", addresses, values };
   }
 
-  const discrete = source.match(/^\(([^)]+)\)$/);
-  if (discrete) {
-    const addresses = discrete[1].split(",").map((item) => item.trim().toUpperCase());
-    const values = addresses.map((address) => {
-      const match = address.match(/^([A-Z]+)(\d+)$/);
-      if (!match) throw new Error(`无效单元格地址：${address}`);
-      return valueAt(sheet, Number(match[2]) - 1, columnToIndex(match[1]));
-    });
-    return { kind: "list", addresses, values };
+  const parenthesized = unwrapParenthesizedListExpression(source);
+  if (parenthesized !== null) {
+    const legacyAddresses = splitTopLevelArguments(parenthesized).map((item) => item.trim().toUpperCase());
+    if (legacyAddresses.length > 0 && legacyAddresses.every((address) => /^[A-Z]+\d+$/.test(address))) {
+      const values = legacyAddresses.map((address) => {
+        const match = address.match(/^([A-Z]+)(\d+)$/)!;
+        return valueAt(sheet, Number(match[2]) - 1, columnToIndex(match[1]));
+      });
+      return { kind: "list", addresses: legacyAddresses, values };
+    }
+    if (!parenthesized) throw new Error("List 括号内需要表达式");
+    return resolveList(parenthesized, sheet, resolveSymbol);
   }
 
   if (resolveSymbol && /^[\p{L}_][\p{L}\p{N}_]*$/u.test(source)) {
@@ -826,7 +899,7 @@ export function resolveList(formula: string, sheet: ParsedSheet, resolveSymbol?:
     return resolved;
   }
 
-  throw new Error("列表公式需要使用 []、[A1, A3]、A1:A10、start/end、filter(...)、map(...)、List 字段或 List 链式方法（filter/map/offset/signedBy/dropFirst/dropLast）");
+  throw new Error("列表公式需要使用 []、[A1, A3]、A1:A10、start/end、filter(...)、map(...)、List + List、List 字段或 List 链式方法（filter/map/offset/signedBy/dropFirst/dropLast）");
 }
 
 type ExpressionValue = number | ListValue | null;

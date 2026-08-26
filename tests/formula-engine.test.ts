@@ -286,6 +286,39 @@ test("list literals combine List fields and can be aggregated by Number formulas
   assert.deepEqual(results.get("empty")?.value, { kind: "list", addresses: [], values: [] });
 });
 
+test("List addition concatenates Lists in order and preserves source addresses", () => {
+  const fields: FieldDefinition[] = [
+    { id: "income", name: "income", type: "list", formula: "C2:C3" },
+    { id: "cost", name: "cost", type: "list", formula: "D2:D4" },
+    { id: "combined", name: "combined", type: "list", formula: "income + cost" },
+    { id: "total", name: "total", type: "number", formula: "sum(income + cost)" },
+  ];
+  const results = evaluateFieldSet(fields, salesSheet);
+  assert.deepEqual(results.get("combined")?.value, {
+    kind: "list",
+    addresses: ["C2", "C3", "D2", "D3", "D4"],
+    values: [128400, 96800, 94200, 72500, 110900],
+  });
+  assert.deepEqual(results.get("total")?.value, { kind: "number", value: 502800 });
+});
+
+test("List addition respects method precedence and parenthesized chaining", () => {
+  assert.deepEqual(resolveList("[A2, A3] + [C2, C3].dropFirst(1)", salesSheet).addresses, ["A2", "A3", "C3"]);
+  assert.deepEqual(resolveList("([A2, A3] + [C2, C3]).dropFirst(1)", salesSheet).addresses, ["A3", "C2", "C3"]);
+  assert.deepEqual(resolveList("[] + [A2] + []", salesSheet).addresses, ["A2"]);
+});
+
+test("List addition rejects missing and non-List operands", () => {
+  const fields: FieldDefinition[] = [
+    { id: "income", name: "income", type: "list", formula: "C2:C3" },
+    { id: "base", name: "base", type: "number", formula: "10" },
+    { id: "invalid", name: "invalid", type: "list", formula: "income + base" },
+  ];
+  const results = evaluateFieldSet(fields, salesSheet);
+  assert.match(results.get("invalid")?.error ?? "", /第 2 项必须返回 List/);
+  assert.throws(() => resolveList("[A2] +", salesSheet), /左右两侧都需要 List/);
+});
+
 test("dropFirst and dropLast trim Lists and support chaining", () => {
   const source = "filter(C, row => row.C is number)";
   assert.deepEqual(resolveList(`${source}.dropFirst()`, salesSheet).addresses, ["C3", "C4", "C5", "C6", "C7", "C8"]);
@@ -683,7 +716,7 @@ test("chained filter keeps legacy conditions and chained map validates lambdas",
     /参数必须是行 Lambda/,
   );
   assert.throws(
-    () => resolveList("C2:C4.map(row => value \/ 0)", salesSheet),
+    () => resolveList("C2:C4.map(row => value / 0)", salesSheet),
     /在 C2 计算失败.*不能除以 0/,
   );
 });

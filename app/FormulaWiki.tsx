@@ -81,17 +81,17 @@ const syntaxTopics = [
   },
   {
     id: "lists",
-    title: "列表字面量",
+    title: "列表创建与拼接",
     type: "List",
-    description: "方括号创建列表，可组合单元格、范围、List 字段和其他 List 公式；[] 是空列表。List 后可链式调用 filter() 筛选、map() 转换、offset() 移动引用、signedBy() 按同行方向取正负号，或用 dropFirst()、dropLast() 裁剪两端。",
-    examples: ["[]", "[A1:A10, C1, income]", "income.filter(row => value > 0).map(row => value - row.D).signedBy(I)"],
+    description: "方括号创建列表，可组合单元格、范围、List 字段和其他 List 公式；[] 是空列表。+ 会按从左到右的顺序拼接两个 List，并保留每个元素的来源单元格。List 后可继续链式调用 filter()、map()、offset()、signedBy()、dropFirst() 和 dropLast()。",
+    examples: ["[]", "[A1:A10, C1, income]", "gold + money", "(gold + money).dropFirst(1)"],
   },
   {
     id: "fields",
     title: "引用字段",
     type: "字段",
-    description: "直接使用字段名称引用结果。Number 可参与四则运算；List 先聚合或继续参与 List 公式。",
-    examples: ["revenue - cost", "sum(income) + adjustment", "[income, refund]"],
+    description: "直接使用字段名称引用结果。Number 的 + 是数值加法；List 的 + 是有序拼接。List 也可以先聚合或继续参与 List 公式。",
+    examples: ["revenue - cost", "sum(income) + adjustment", "income + refund"],
   },
   {
     id: "lambda",
@@ -103,9 +103,9 @@ const syntaxTopics = [
   {
     id: "operators",
     title: "运算符与优先级",
-    type: "Number / 条件",
-    description: "先计算括号和乘除，再计算加减；比较产生条件，not、and、or 依次组合条件。",
-    examples: ["(revenue - cost) * rate", "row.C >= 0 and row.A != null", "not (row.B is text)"],
+    type: "List / Number / 条件",
+    description: "Number 先计算括号和乘除，再计算加减。List 的 + 按顺序拼接，链式方法优先作用于紧邻的 List；用括号可先拼接再链式处理。比较产生条件，not、and、or 依次组合条件。",
+    examples: ["gold + money.dropLast(1)", "(gold + money).dropLast(1)", "(revenue - cost) * rate", "row.C >= 0 and row.A != null"],
   },
   {
     id: "types",

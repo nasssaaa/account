@@ -30,15 +30,27 @@ export interface ComparisonExportData {
 }
 
 const baseListHeaders = [
-  "对比结果",
-  "通俗说明",
-  "数据来自文件",
-  "数据来自工作表",
-  "原始行号",
-  "本表单元格",
+  "状态",
   "本表值",
-  "对方表单元格",
   "对方表值",
+  "本表单元格",
+  "对方表单元格",
+  "来源文件",
+  "来源工作表",
+  "来源行号",
+  "错误信息",
+];
+const fieldHeaders = [
+  "字段名称",
+  "备注",
+  "类型",
+  "状态",
+  "本表结果",
+  "对方表结果",
+  "数值差",
+  "仅本表数量",
+  "仅对方表数量",
+  "错误信息",
 ];
 const reservedSheetNames = new Set(["对比概览", "字段结果"]);
 
@@ -129,9 +141,6 @@ export function buildComparisonExportData(input: ComparisonExportInput): Compari
   }
 
   const overviewRows: ComparisonExportData["overviewRows"] = [
-    ["阅读方法", "先看“字段结果”了解哪些字段不同，再打开对应字段名称的工作表查看具体差异。"],
-    ["列表明细说明", "没有匹配到的数据排在上面，已匹配的数据排在下面。"],
-    ["整行数据说明", "有差异的数据会带出它在原工作表中的整行内容，并注明来自哪个文件和第几行。"],
     ["导出时间", generatedAt.toLocaleString("zh-CN")],
     ["本表文件", input.currentWorkbookName],
     ["本表工作表", input.currentSheetName],
@@ -151,17 +160,17 @@ export function buildComparisonExportData(input: ComparisonExportInput): Compari
     const comparison = input.comparisons.get(field.id);
     return {
       字段名称: field.name,
-      "备注（中文名）": field.remark ?? "",
-      字段类型: field.type === "list" ? "列表" : "数值",
-      对比结果: statusText(comparison),
-      "本表结果（数值或条数）": resultValue(comparison, "primary"),
-      "对方表结果（数值或条数）": resultValue(comparison, "comparison"),
-      相差多少: comparison?.fieldType === "number" && comparison.numberDelta !== undefined
+      备注: field.remark ?? "",
+      类型: field.type === "list" ? "列表" : "数值",
+      状态: statusText(comparison),
+      本表结果: resultValue(comparison, "primary"),
+      对方表结果: resultValue(comparison, "comparison"),
+      数值差: comparison?.fieldType === "number" && comparison.numberDelta !== undefined
         ? comparison.numberDelta ?? ""
         : "",
-      只在本表出现的数量: comparison?.primaryOnly.length ?? 0,
-      只在对方表出现的数量: comparison?.comparisonOnly.length ?? 0,
-      无法对比的原因: comparison?.error ?? "",
+      仅本表数量: comparison?.primaryOnly.length ?? 0,
+      仅对方表数量: comparison?.comparisonOnly.length ?? 0,
+      错误信息: comparison?.error ?? "",
     };
   });
 
@@ -177,60 +186,60 @@ export function buildComparisonExportData(input: ComparisonExportInput): Compari
     const rows: Array<Record<string, string | number>> = [];
     if (!comparison || comparison.fieldType !== "list" || comparison.status === "error") {
       rows.push({
-        对比结果: "无法比较",
-        通俗说明: comparison?.error ?? "没有得到对比结果，请检查字段公式。",
-        数据来自文件: "",
-        数据来自工作表: "",
-        原始行号: "",
-        本表单元格: "",
+        状态: "无法比较",
         本表值: "",
-        对方表单元格: "",
         对方表值: "",
+        本表单元格: "",
+        对方表单元格: "",
+        来源文件: "",
+        来源工作表: "",
+        来源行号: "",
+        错误信息: comparison?.error ?? "缺少对比结果",
         ...rowColumnDefaults,
       });
     } else {
       // One-sided differences are intentionally exported first so reconciliation starts at the top.
       for (const item of comparison.primaryOnly) {
         rows.push({
-          对比结果: primaryOnlyStatus,
-          通俗说明: "这个值在本表中存在，但在对方表中没有找到可匹配的值，请核对这一行。",
-          数据来自文件: input.currentWorkbookName,
-          数据来自工作表: input.currentSheetName,
-          原始行号: sourceRowNumber(item.address),
-          本表单元格: item.address,
+          状态: primaryOnlyStatus,
           本表值: exportCellValue(item.value),
-          对方表单元格: "",
           对方表值: "",
+          本表单元格: item.address,
+          对方表单元格: "",
+          来源文件: input.currentWorkbookName,
+          来源工作表: input.currentSheetName,
+          来源行号: sourceRowNumber(item.address),
+          错误信息: "",
           ...rowColumnDefaults,
           ...exportedSourceRow(input.currentSheet, item.address, sourceRowHeaders),
         });
       }
       for (const item of comparison.comparisonOnly) {
         rows.push({
-          对比结果: comparisonOnlyStatus,
-          通俗说明: "这个值在对方表中存在，但在本表中没有找到可匹配的值，请核对这一行。",
-          数据来自文件: input.comparisonWorkbookName,
-          数据来自工作表: input.comparisonSheetName,
-          原始行号: sourceRowNumber(item.address),
-          本表单元格: "",
+          状态: comparisonOnlyStatus,
           本表值: "",
-          对方表单元格: item.address,
           对方表值: exportCellValue(item.value),
+          本表单元格: "",
+          对方表单元格: item.address,
+          来源文件: input.comparisonWorkbookName,
+          来源工作表: input.comparisonSheetName,
+          来源行号: sourceRowNumber(item.address),
+          错误信息: "",
           ...rowColumnDefaults,
           ...exportedSourceRow(input.comparisonSheet, item.address, sourceRowHeaders),
         });
       }
       for (const match of comparison.listMatches) {
         rows.push({
-          对比结果: "两边都有（匹配成功）",
-          通俗说明: "本表和对方表都找到了这个值，不需要处理。",
-          数据来自文件: "",
-          数据来自工作表: "",
-          原始行号: "",
-          本表单元格: match.primary.address,
+          状态: "已匹配",
           本表值: exportCellValue(match.primary.value),
-          对方表单元格: match.comparison.address,
           对方表值: exportCellValue(match.comparison.value),
+          本表单元格: match.primary.address,
+          对方表单元格: match.comparison.address,
+          来源文件: "",
+          来源工作表: "",
+          来源行号: "",
+          错误信息: "",
           ...rowColumnDefaults,
         });
       }
@@ -262,24 +271,52 @@ export async function downloadComparisonExcel(input: ComparisonExportInput): Pro
   const data = buildComparisonExportData({ ...input, generatedAt });
   const workbook = XLSX.utils.book_new();
   const overviewSheet = XLSX.utils.aoa_to_sheet([["项目", "内容"], ...data.overviewRows]);
-  const fieldSheet = XLSX.utils.json_to_sheet(data.fieldRows);
+  const fieldSheet = XLSX.utils.aoa_to_sheet([
+    ["字段信息", "", "", "对比结果", "", "", "", "列表差异", "", "异常"],
+    fieldHeaders,
+    ...data.fieldRows.map((row) => fieldHeaders.map((header) => row[header] ?? "")),
+  ]);
   overviewSheet["!cols"] = [{ wch: 18 }, { wch: 42 }];
   fieldSheet["!cols"] = [
     { wch: 22 }, { wch: 22 }, { wch: 10 }, { wch: 12 }, { wch: 16 }, { wch: 16 },
     { wch: 16 }, { wch: 14 }, { wch: 14 }, { wch: 40 },
   ];
+  fieldSheet["!merges"] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 2 } },
+    { s: { r: 0, c: 3 }, e: { r: 0, c: 6 } },
+    { s: { r: 0, c: 7 }, e: { r: 0, c: 8 } },
+  ];
+  if (data.fieldRows.length > 0) fieldSheet["!autofilter"] = { ref: `A2:J${data.fieldRows.length + 2}` };
   XLSX.utils.book_append_sheet(workbook, overviewSheet, "对比概览");
   XLSX.utils.book_append_sheet(workbook, fieldSheet, "字段结果");
   for (const listData of data.listSheets) {
-    const listSheet = XLSX.utils.json_to_sheet(listData.rows, { header: listData.headers });
+    const groupHeaders = Array.from({ length: listData.headers.length }, () => "");
+    groupHeaders[0] = "对比结果";
+    groupHeaders[3] = "单元格位置";
+    groupHeaders[5] = "差异来源";
+    groupHeaders[8] = "异常";
+    if (listData.headers.length > baseListHeaders.length) groupHeaders[baseListHeaders.length] = "差异所在原始整行";
+    const listSheet = XLSX.utils.aoa_to_sheet([
+      groupHeaders,
+      listData.headers,
+      ...listData.rows.map((row) => listData.headers.map((header) => row[header] ?? "")),
+    ]);
     listSheet["!cols"] = [
-      { wch: 24 }, { wch: 48 }, { wch: 28 }, { wch: 20 }, { wch: 10 },
-      { wch: 14 }, { wch: 18 }, { wch: 14 }, { wch: 18 },
+      { wch: 24 }, { wch: 18 }, { wch: 18 }, { wch: 14 }, { wch: 14 },
+      { wch: 28 }, { wch: 20 }, { wch: 10 }, { wch: 32 },
       ...listData.headers.slice(baseListHeaders.length).map(() => ({ wch: 16 })),
+    ];
+    listSheet["!merges"] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: 2 } },
+      { s: { r: 0, c: 3 }, e: { r: 0, c: 4 } },
+      { s: { r: 0, c: 5 }, e: { r: 0, c: 7 } },
+      ...(listData.headers.length > baseListHeaders.length
+        ? [{ s: { r: 0, c: baseListHeaders.length }, e: { r: 0, c: listData.headers.length - 1 } }]
+        : []),
     ];
     if (listData.rows.length > 0) {
       const lastColumn = excelColumnName(listData.headers.length - 1);
-      listSheet["!autofilter"] = { ref: `A1:${lastColumn}${listData.rows.length + 1}` };
+      listSheet["!autofilter"] = { ref: `A2:${lastColumn}${listData.rows.length + 2}` };
     }
     XLSX.utils.book_append_sheet(workbook, listSheet, listData.sheetName);
   }

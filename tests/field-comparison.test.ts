@@ -240,35 +240,35 @@ test("comparison export contains matched and one-sided List details", () => {
   assert.equal(exported.listSheets[0].fieldName, "明细");
   assert.equal(exported.listSheets[0].sheetName, "明细");
   assert.deepEqual(exported.listSheets[0].rows.map((row) => ({
-    对比结果: row.对比结果,
+    状态: row.状态,
     本表单元格: row.本表单元格,
     本表值: row.本表值,
     对方表单元格: row.对方表单元格,
     对方表值: row.对方表值,
   })), [
-    { 对比结果: "仅 当前字段集", 本表单元格: "A2", 本表值: 100, 对方表单元格: "", 对方表值: "" },
-    { 对比结果: "仅 对比字段集", 本表单元格: "", 本表值: "", 对方表单元格: "H10", 对方表值: 200 },
-    { 对比结果: "两边都有（匹配成功）", 本表单元格: "A1", 本表值: 88.04, 对方表单元格: "H9", 对方表值: 88.04 },
+    { 状态: "仅 当前字段集", 本表单元格: "A2", 本表值: 100, 对方表单元格: "", 对方表值: "" },
+    { 状态: "仅 对比字段集", 本表单元格: "", 本表值: "", 对方表单元格: "H10", 对方表值: 200 },
+    { 状态: "已匹配", 本表单元格: "A1", 本表值: 88.04, 对方表单元格: "H9", 对方表值: 88.04 },
   ]);
   assert.deepEqual(exported.listSheets[0].headers, [
-    "对比结果", "通俗说明", "数据来自文件", "数据来自工作表", "原始行号",
-    "本表单元格", "本表值", "对方表单元格", "对方表值",
+    "状态", "本表值", "对方表值", "本表单元格", "对方表单元格",
+    "来源文件", "来源工作表", "来源行号", "错误信息",
     "差异所在整行-A列", "差异所在整行-B列", "差异所在整行-C列", "差异所在整行-D列",
     "差异所在整行-E列", "差异所在整行-F列", "差异所在整行-G列", "差异所在整行-H列",
   ]);
-  assert.equal(exported.listSheets[0].rows[0]["数据来自文件"], "当前.xlsx");
-  assert.equal(exported.listSheets[0].rows[0]["原始行号"], 2);
+  assert.equal(exported.listSheets[0].rows[0]["来源文件"], "当前.xlsx");
+  assert.equal(exported.listSheets[0].rows[0]["来源行号"], 2);
   assert.equal(exported.listSheets[0].rows[0]["差异所在整行-A列"], 100);
   assert.equal(exported.listSheets[0].rows[0]["差异所在整行-B列"], "当前差异");
   assert.equal(exported.listSheets[0].rows[0]["差异所在整行-C列"], "M-002");
-  assert.equal(exported.listSheets[0].rows[1]["数据来自文件"], "对比.xlsx");
-  assert.equal(exported.listSheets[0].rows[1]["原始行号"], 10);
+  assert.equal(exported.listSheets[0].rows[1]["来源文件"], "对比.xlsx");
+  assert.equal(exported.listSheets[0].rows[1]["来源行号"], 10);
   assert.equal(exported.listSheets[0].rows[1]["差异所在整行-A列"], "对比差异");
   assert.equal(exported.listSheets[0].rows[1]["差异所在整行-B列"], "D-010");
   assert.equal(exported.listSheets[0].rows[1]["差异所在整行-H列"], 200);
   assert.equal(exported.listSheets[0].rows[2]["差异所在整行-A列"], "");
-  assert.equal(exported.fieldRows[0].只在本表出现的数量, 1);
-  assert.equal(exported.fieldRows[0].只在对方表出现的数量, 1);
+  assert.equal(exported.fieldRows[0].仅本表数量, 1);
+  assert.equal(exported.fieldRows[0].仅对方表数量, 1);
   assert.ok(exported.overviewRows.some(([label, value]) => label === "允许相差" && value === "±1"));
 });
 
@@ -293,7 +293,7 @@ test("comparison export disambiguates one-sided rows when both field sets share 
     fields: [listField],
     comparisons,
   });
-  assert.deepEqual(exported.listSheets[0].rows.map((row) => row.对比结果), [
+  assert.deepEqual(exported.listSheets[0].rows.map((row) => row.状态), [
     "仅 共用字段集（甲.xlsx）",
     "仅 共用字段集（乙.xlsx）",
   ]);

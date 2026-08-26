@@ -119,7 +119,7 @@ export default function ExcelWorkbench() {
   const [comparisonDecimalPlaces, setComparisonDecimalPlaces] = useState(2);
   const [comparisonToleranceInput, setComparisonToleranceInput] = useState("1");
   const [loadingComparisonWorkbookId, setLoadingComparisonWorkbookId] = useState<string | null>(null);
-  const [isWorkbookTreeExpanded, setIsWorkbookTreeExpanded] = useState(true);
+  const [isWorkbookTreeExpanded, setIsWorkbookTreeExpanded] = useState(false);
   const [explorerMode, setExplorerMode] = useState<ExplorerMode>("workbook");
   const [dialog, setDialog] = useState<FieldDialogState | null>(null);
   const [draft, setDraft] = useState<FieldDraft>(emptyDraft);
@@ -634,6 +634,7 @@ export default function ExcelWorkbench() {
       if (imported.length > 0 && firstWorkbook) {
         const firstSheet = firstWorkbookMatch?.sheet ?? firstWorkbook.sheets[0];
         setPreviewedListFieldId(null);
+        setIsWorkbookTreeExpanded(false);
         setWorkbook(firstWorkbook);
         setActiveSheetId(firstSheet.id);
         setBoundSheetId(firstSheet.id);
@@ -678,6 +679,7 @@ export default function ExcelWorkbench() {
       const next = record.workbook;
       if (!next.sheets.length) throw new Error("工作簿中没有可用的工作表");
       setPreviewedListFieldId(null);
+      setIsWorkbookTreeExpanded(false);
       setWorkbook(next);
       setActiveSheetId(next.sheets[0].id);
       setBoundSheetId(next.sheets[0].id);
@@ -705,6 +707,7 @@ export default function ExcelWorkbench() {
       setSavedWorkbooks(remaining);
       setWorkbookBindings((current) => current.filter((binding) => binding.workbookId !== record.id));
       if (workbook.id === record.id) {
+        setIsWorkbookTreeExpanded(false);
         setWorkbook(sampleWorkbook);
         setActiveSheetId(sampleWorkbook.sheets[0].id);
         setBoundSheetId(sampleWorkbook.sheets[0].id);

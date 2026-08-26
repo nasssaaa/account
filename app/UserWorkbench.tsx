@@ -5,8 +5,9 @@ import {
   LoaderCircle, RotateCcw, ShieldCheck, Sparkles, Table2,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { buildBalanceCurve, sampleBalanceCurve, type BalanceCurveData } from "./balance-chart";
 import { downloadComparisonExcel } from "./comparison-export";
-import type { FieldDefinition, FieldSet, ParsedSheet, ParsedWorkbook } from "./domain";
+import type { CellPrimitive, FieldDefinition, FieldSet, ParsedSheet, ParsedWorkbook } from "./domain";
 import { compareFieldResults, type FieldComparison } from "./field-comparison";
 import { orderFieldsForDisplay } from "./field-order";
 import { matchFieldSetByTableName } from "./field-set-matching";
@@ -59,6 +60,18 @@ function formatNumber(value: number | null | undefined, maximumFractionDigits = 
   return new Intl.NumberFormat("zh-CN", { maximumFractionDigits }).format(value);
 }
 
+function formatCompactNumber(value: number): string {
+  return new Intl.NumberFormat("zh-CN", { notation: "compact", maximumFractionDigits: 2 }).format(value);
+}
+
+function formatDifferenceValue(value: CellPrimitive): string {
+  if (value === null || value === "") return "空";
+  if (value instanceof Date) return value.toLocaleDateString("zh-CN");
+  if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
+  if (typeof value === "number") return formatNumber(value);
+  return value;
+}
+
 function comparisonStatusText(status: FieldComparison["status"] | undefined): string {
   if (status === "equal") return "一致";
   if (status === "different") return "不同";
@@ -96,6 +109,90 @@ function WorkbookPreview({ label, workbook, sheet, marks }: { label: string; wor
   </section>;
 }
 
+function smoothLinePath(points: Array<{ x: number; y: number }>): string {
+  if (points.length === 0) return "";
+  if (points.length === 1) return `M ${points[0].x} ${points[0].y}`;
+  let path = `M ${points[0].x} ${points[0].y}`;
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const previous = points[index - 1] ?? points[index];
+    const current = points[index];
+    const next = points[index + 1];
+    const afterNext = points[index + 2] ?? next;
+    const control1 = { x: current.x + (next.x - previous.x) / 6, y: current.y + (next.y - previous.y) / 6 };
+    const control2 = { x: next.x - (afterNext.x - current.x) / 6, y: next.y - (afterNext.y - current.y) / 6 };
+    path += ` C ${control1.x} ${control1.y}, ${control2.x} ${control2.y}, ${next.x} ${next.y}`;
+  }
+  return path;
+}
+
+function BalanceComparisonChart({
+  kind,
+  primary,
+  comparison,
+  decimalPlaces,
+}: {
+  kind: "gold" | "money";
+  primary: BalanceCurveData;
+  comparison: BalanceCurveData;
+  decimalPlaces: number;
+}) {
+  const width = 760;
+  const height = 300;
+  const plot = { left: 66, right: 22, top: 28, bottom: 54 };
+  const series = [
+    { key: "primary", label: "本表", color: "#48aee8", data: primary },
+    { key: "comparison", label: "对方表", color: "#e5a260", data: comparison },
+  ];
+  const allPoints = series.flatMap((item) => item.data.points);
+  const rawXMinimum = Math.min(0, ...allPoints.map((point) => point.cumulativeAmount));
+  const rawXMaximum = Math.max(0, ...allPoints.map((point) => point.cumulativeAmount));
+  const rawYMinimum = Math.min(...allPoints.map((point) => point.balance));
+  const rawYMaximum = Math.max(...allPoints.map((point) => point.balance));
+  const xPadding = rawXMinimum === rawXMaximum ? Math.max(1, Math.abs(rawXMinimum) * 0.08) : 0;
+  const yPadding = rawYMinimum === rawYMaximum ? Math.max(1, Math.abs(rawYMinimum) * 0.08) : (rawYMaximum - rawYMinimum) * 0.08;
+  const xMinimum = rawXMinimum - xPadding;
+  const xMaximum = rawXMaximum + xPadding;
+  const yMinimum = rawYMinimum - yPadding;
+  const yMaximum = rawYMaximum + yPadding;
+  const xRange = xMaximum - xMinimum || 1;
+  const yRange = yMaximum - yMinimum || 1;
+  const project = (point: { cumulativeAmount: number; balance: number }) => ({
+    x: plot.left + (point.cumulativeAmount - xMinimum) / xRange * (width - plot.left - plot.right),
+    y: plot.top + (yMaximum - point.balance) / yRange * (height - plot.top - plot.bottom),
+  });
+  const ticks = Array.from({ length: 5 }, (_, index) => index / 4);
+  return <article className={`user-balance-chart ${kind}`} aria-label={`${kind === "gold" ? "金" : "款"}余额走势`}>
+    <header>
+      <div><strong>{kind === "gold" ? "金余额走势" : "款余额走势"}</strong><small>List 数值从大到小累计</small></div>
+      <div className="user-chart-legend">{series.map((item) => <span key={item.key}><i style={{ background: item.color }} /><em>{item.label}</em><strong>期末 {formatNumber(item.data.declaredEndBalance ?? item.data.endBalance, decimalPlaces)}</strong><small>{item.data.itemCount} 项</small></span>)}</div>
+    </header>
+    <div className="user-chart-canvas">
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${kind === "gold" ? "金" : "款"}累计发生额与余额双折线图`}>
+        {ticks.map((ratio) => {
+          const y = plot.top + ratio * (height - plot.top - plot.bottom);
+          const value = yMaximum - ratio * yRange;
+          return <g key={`y-${ratio}`}><line className="chart-grid" x1={plot.left} x2={width - plot.right} y1={y} y2={y} /><text className="chart-tick" x={plot.left - 10} y={y + 4} textAnchor="end">{formatCompactNumber(value)}</text></g>;
+        })}
+        {ticks.map((ratio) => {
+          const x = plot.left + ratio * (width - plot.left - plot.right);
+          const value = xMinimum + ratio * xRange;
+          return <g key={`x-${ratio}`}><line className="chart-grid vertical" x1={x} x2={x} y1={plot.top} y2={height - plot.bottom} /><text className="chart-tick" x={x} y={height - plot.bottom + 20} textAnchor="middle">{formatCompactNumber(value)}</text></g>;
+        })}
+        <text className="chart-axis-title" x={(plot.left + width - plot.right) / 2} y={height - 9} textAnchor="middle">累计发生额（大 → 小依次累加）</text>
+        <text className="chart-axis-title" x={14} y={(plot.top + height - plot.bottom) / 2} textAnchor="middle" transform={`rotate(-90 14 ${(plot.top + height - plot.bottom) / 2})`}>余额</text>
+        {series.map((item) => {
+          const sampled = sampleBalanceCurve(item.data.points);
+          const projected = sampled.map(project);
+          return <g key={item.key} className={`chart-series ${item.key}`}>
+            <path d={smoothLinePath(projected)} fill="none" stroke={item.color} strokeWidth="3" vectorEffect="non-scaling-stroke" />
+            {projected.map((point, index) => <circle key={sampled[index].step} cx={point.x} cy={point.y} r="3.2" fill={item.color}><title>{`${item.label} · 第 ${sampled[index].step} 项 · 累计发生额 ${formatNumber(sampled[index].cumulativeAmount, decimalPlaces)} · 余额 ${formatNumber(sampled[index].balance, decimalPlaces)}`}</title></circle>)}
+          </g>;
+        })}
+      </svg>
+    </div>
+  </article>;
+}
+
 export default function UserWorkbench() {
   const [workbooks, setWorkbooks] = useState<ParsedWorkbook[]>([]);
   const [fieldSets, setFieldSets] = useState<FieldSet[]>([]);
@@ -103,6 +200,7 @@ export default function UserWorkbench() {
   const [comparisonSelection, setComparisonSelection] = useState<SideSelection>(emptySelection);
   const [decimalPlaces, setDecimalPlaces] = useState(2);
   const [toleranceInput, setToleranceInput] = useState("1");
+  const [activeFieldName, setActiveFieldName] = useState("");
   const [isImporting, setIsImporting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [importProgress, setImportProgress] = useState<{ current: number; total: number } | null>(null);
@@ -185,6 +283,17 @@ export default function UserWorkbench() {
   })();
   const primaryMarks = buildPreviewMarks(comparisons, "primary");
   const comparisonMarks = buildPreviewMarks(comparisons, "comparison");
+  const selectedEntry = entries.find(({ field }) => field.name === activeFieldName) ?? entries[0];
+  const selectedComparison = selectedEntry?.comparison;
+  const selectedPrimaryValue = selectedComparison?.primaryResult?.value;
+  const selectedOtherValue = selectedComparison?.comparisonResult?.value;
+  const selectedExactMatches = selectedComparison?.listMatches.filter((item) => item.method === "exact").length ?? 0;
+  const selectedRoundedMatches = selectedComparison?.listMatches.filter((item) => item.method === "rounded").length ?? 0;
+  const selectedToleranceMatches = selectedComparison?.listMatches.filter((item) => item.method === "tolerance").length ?? 0;
+  const primaryGoldCurve = buildBalanceCurve(primaryIntrinsicFields, primaryResults, "gold");
+  const comparisonGoldCurve = buildBalanceCurve(comparisonIntrinsicFields, comparisonResults, "gold");
+  const primaryMoneyCurve = buildBalanceCurve(primaryIntrinsicFields, primaryResults, "money");
+  const comparisonMoneyCurve = buildBalanceCurve(comparisonIntrinsicFields, comparisonResults, "money");
 
   const setSideSelection = (side: "primary" | "comparison", selection: SideSelection) => {
     (side === "primary" ? setPrimarySelection : setComparisonSelection)(selection);
@@ -331,24 +440,41 @@ export default function UserWorkbench() {
             <article className="equal"><span>一致</span><strong>{summary.equal}</strong><small>精确、四舍五入或误差匹配</small></article>
           </section>
 
-          <section className="user-results-section">
-            <div className="user-results-heading"><div><span>固有字段对比</span><small>{entries.length} 个字段</small></div><p>只核对字段集的 8 个固有字段</p></div>
-            <div className="user-compare-field-list">
-              {entries.map(({ field, comparison }) => {
-                const primaryValue = comparison?.primaryResult?.value;
-                const otherValue = comparison?.comparisonResult?.value;
-                const exact = comparison?.listMatches.filter((item) => item.method === "exact").length ?? 0;
-                const rounded = comparison?.listMatches.filter((item) => item.method === "rounded").length ?? 0;
-                const tolerated = comparison?.listMatches.filter((item) => item.method === "tolerance").length ?? 0;
-                return <article key={field.id} className={`user-comparison-card ${comparison?.status ?? "error"}`}>
-                  <header><div><span className={`type-pill ${field.type}`}>{field.type.toUpperCase()}</span><strong>{field.remark || field.name}</strong>{field.remark && <small>{field.name}</small>}</div><em>{comparisonStatusText(comparison?.status)}</em></header>
-                  {comparison?.error ? <p><AlertCircle size={13} /> {comparison.error}</p> : <>
-                    <div className="user-comparison-values"><span><small>本表</small><strong>{primaryValue?.kind === "number" ? formatNumber(primaryValue.value, decimalPlaces) : primaryValue?.kind === "list" ? `${primaryValue.values.length} 项` : "—"}</strong></span><ArrowLeftRight size={14} /><span><small>对方表</small><strong>{otherValue?.kind === "number" ? formatNumber(otherValue.value, decimalPlaces) : otherValue?.kind === "list" ? `${otherValue.values.length} 项` : "—"}</strong></span></div>
-                    {field.type === "number" ? <footer>差值（本表 − 对方表）：<strong>{formatNumber(comparison?.numberDelta, decimalPlaces)}</strong></footer> : <footer><span>精确 {exact}</span><span>四舍五入 {rounded}</span><span>误差匹配 {tolerated}</span><span className={comparison?.primaryOnly.length ? "has-difference" : ""}>仅 {primaryFieldSet?.name} {comparison?.primaryOnly.length ?? 0}</span><span className={comparison?.comparisonOnly.length ? "has-difference" : ""}>仅 {comparisonFieldSet?.name} {comparison?.comparisonOnly.length ?? 0}</span></footer>}
-                  </>}
-                </article>;
-              })}
+          <section className="user-chart-section">
+            <div className="user-results-heading"><div><span>总体差异</span><small>余额曲线</small></div><p>两份表分别一条曲线；鼠标指向节点可查看累计值</p></div>
+            <div className="user-chart-grid">
+              <BalanceComparisonChart kind="gold" primary={primaryGoldCurve} comparison={comparisonGoldCurve} decimalPlaces={decimalPlaces} />
+              <BalanceComparisonChart kind="money" primary={primaryMoneyCurve} comparison={comparisonMoneyCurve} decimalPlaces={decimalPlaces} />
             </div>
+          </section>
+
+          <section className="user-results-section">
+            <div className="user-results-heading"><div><span>固有字段对比</span><small>{entries.length} 个字段</small></div><p>选择字段后单独查看差异</p></div>
+            <div className="user-field-switcher" role="tablist" aria-label="选择固有字段">
+              {entries.map(({ field, comparison }) => <button
+                key={field.id}
+                type="button"
+                role="tab"
+                aria-selected={selectedEntry?.field.name === field.name}
+                className={`${selectedEntry?.field.name === field.name ? "active" : ""} ${comparison?.status ?? "error"}`}
+                onClick={() => setActiveFieldName(field.name)}
+              ><span className={`type-pill ${field.type}`}>{field.type.toUpperCase()}</span><span><strong>{field.remark || field.name}</strong><small>{field.name}</small></span><em>{comparisonStatusText(comparison?.status)}</em></button>)}
+            </div>
+            {selectedEntry && <article className={`user-comparison-card user-comparison-detail ${selectedComparison?.status ?? "error"}`} role="tabpanel">
+              <header><div><span className={`type-pill ${selectedEntry.field.type}`}>{selectedEntry.field.type.toUpperCase()}</span><strong>{selectedEntry.field.remark || selectedEntry.field.name}</strong>{selectedEntry.field.remark && <small>{selectedEntry.field.name}</small>}</div><em>{comparisonStatusText(selectedComparison?.status)}</em></header>
+              {selectedComparison?.error ? <p><AlertCircle size={15} /> {selectedComparison.error}</p> : <>
+                <div className="user-comparison-values"><span><small>本表</small><strong>{selectedPrimaryValue?.kind === "number" ? formatNumber(selectedPrimaryValue.value, decimalPlaces) : selectedPrimaryValue?.kind === "list" ? `${selectedPrimaryValue.values.length} 项` : "—"}</strong></span><ArrowLeftRight size={18} /><span><small>对方表</small><strong>{selectedOtherValue?.kind === "number" ? formatNumber(selectedOtherValue.value, decimalPlaces) : selectedOtherValue?.kind === "list" ? `${selectedOtherValue.values.length} 项` : "—"}</strong></span></div>
+                {selectedEntry.field.type === "number" ? <footer>差值（本表 − 对方表）：<strong>{formatNumber(selectedComparison?.numberDelta, decimalPlaces)}</strong></footer> : <>
+                  <footer><span>精确匹配 {selectedExactMatches}</span><span>四舍五入匹配 {selectedRoundedMatches}</span><span>误差匹配 {selectedToleranceMatches}</span><span className={selectedComparison?.primaryOnly.length ? "has-difference" : ""}>仅 {primaryFieldSet?.name} {selectedComparison?.primaryOnly.length ?? 0}</span><span className={selectedComparison?.comparisonOnly.length ? "has-difference" : ""}>仅 {comparisonFieldSet?.name} {selectedComparison?.comparisonOnly.length ?? 0}</span></footer>
+                  {(selectedComparison?.primaryOnly.length || selectedComparison?.comparisonOnly.length) ? <div className="user-list-difference-detail">
+                    {[
+                      { label: `仅 ${primaryFieldSet?.name}`, items: selectedComparison?.primaryOnly ?? [], side: "primary" },
+                      { label: `仅 ${comparisonFieldSet?.name}`, items: selectedComparison?.comparisonOnly ?? [], side: "comparison" },
+                    ].map((group) => <section key={group.side} className={group.side}><header><strong>{group.label}</strong><span>{group.items.length} 项</span></header><div>{group.items.slice(0, 14).map((item, index) => <p key={`${item.address}-${index}`}><code>{item.address || "—"}</code><span>{formatDifferenceValue(item.value)}</span></p>)}{group.items.length > 14 && <small>另有 {group.items.length - 14} 项，请导出 Excel 查看全部</small>}{group.items.length === 0 && <small>没有仅此表存在的项目</small>}</div></section>)}
+                  </div> : null}
+                </>}
+              </>}
+            </article>}
           </section>
 
           {primaryWorkbook && primarySheet && comparisonWorkbook && comparisonSheet && <section className="user-preview-section">

@@ -38,6 +38,7 @@ import {
   type FormulaEditorDiagnostic, type FormulaHelp,
 } from "./formula-language";
 import { sampleWorkbook, starterFieldSet } from "./sample-data";
+import { defaultUiZoom, nextUiZoom, normalizeUiZoom, uiZoomShortcutDirection } from "./ui-zoom";
 import { parseExcelFile } from "./workbook-parser";
 
 interface FieldDraft { name: string; type: FieldType; formula: string; remark: string; }
@@ -45,7 +46,7 @@ interface FieldDialogState { mode: "create" | "edit"; fieldId?: string; intrinsi
 interface DraftFormulaPreview { formula: string; result?: FieldResult; error?: string; diagnostics: FormulaEditorDiagnostic[]; }
 type ExplorerMode = "workbook" | "fieldsets" | "formulas";
 type ActionMenu = "app" | "workbook";
-interface ViewPreferences { clickEffects: boolean; compactGrid: boolean; fillBlankGrid: boolean; }
+interface ViewPreferences { clickEffects: boolean; compactGrid: boolean; fillBlankGrid: boolean; zoomPercent: number; }
 type CursorMode = "default" | "action" | "cell" | "text";
 type ContextTarget =
   | { kind: "workspace" }
@@ -54,7 +55,7 @@ type ContextTarget =
 interface ContextMenuState { x: number; y: number; target: ContextTarget; }
 interface ClickPulse { id: number; x: number; y: number; button: "left" | "right"; }
 const emptyDraft: FieldDraft = { name: "", type: "list", formula: "", remark: "" };
-const defaultViewPreferences: ViewPreferences = { clickEffects: true, compactGrid: false, fillBlankGrid: true };
+const defaultViewPreferences: ViewPreferences = { clickEffects: true, compactGrid: false, fillBlankGrid: true, zoomPercent: defaultUiZoom };
 
 function makeId(prefix: string): string { return `${prefix}-${crypto.randomUUID()}`; }
 function currentTimestamp(): number { return Date.now(); }
@@ -189,7 +190,13 @@ export default function ExcelWorkbench() {
   useEffect(() => {
     let cancelled = false;
     void loadViewPreferences<ViewPreferences>()
-      .then((saved) => { if (!cancelled && saved) setViewPreferences({ ...defaultViewPreferences, ...saved }); })
+      .then((saved) => {
+        if (!cancelled && saved) setViewPreferences({
+          ...defaultViewPreferences,
+          ...saved,
+          zoomPercent: normalizeUiZoom(saved.zoomPercent),
+        });
+      })
       .catch(() => { /* File storage errors are reported by the main data loaders. */ });
     return () => { cancelled = true; };
   }, []);
@@ -216,6 +223,31 @@ export default function ExcelWorkbench() {
     const timer = window.setTimeout(() => setNotice(null), 4200);
     return () => window.clearTimeout(timer);
   }, [notice]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const previousZoom = root.style.zoom;
+    root.style.zoom = `${normalizeUiZoom(viewPreferences.zoomPercent)}%`;
+    return () => { root.style.zoom = previousZoom; };
+  }, [viewPreferences.zoomPercent]);
+
+  useEffect(() => {
+    const handleZoomShortcut = (event: KeyboardEvent) => {
+      const direction = uiZoomShortcutDirection(event);
+      if (direction === 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setViewPreferences((current) => {
+        const zoomPercent = nextUiZoom(current.zoomPercent, direction);
+        if (zoomPercent === current.zoomPercent) return current;
+        const next = { ...current, zoomPercent };
+        void persistViewPreferences(next).catch(() => setNotice({ kind: "error", text: "界面缩放保存到本地文件失败" }));
+        return next;
+      });
+    };
+    window.addEventListener("keydown", handleZoomShortcut, true);
+    return () => window.removeEventListener("keydown", handleZoomShortcut, true);
+  }, []);
 
   useEffect(() => {
     if (!dialog) return;
@@ -1416,6 +1448,14 @@ export default function ExcelWorkbench() {
         <section className="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-dialog-title">
           <header><div><span className="eyebrow">本机偏好</span><h2 id="settings-dialog-title">工作台设置</h2></div><button aria-label="关闭设置" onClick={() => setIsSettingsOpen(false)}><X size={18} /></button></header>
           <div className="settings-list">
+            <div className="settings-zoom">
+              <span><strong>界面缩放</strong><small>Alt + + 放大，Alt + - 缩小</small></span>
+              <div className="settings-zoom-control">
+                <button aria-label="缩小界面" disabled={viewPreferences.zoomPercent <= 70} onClick={() => updateViewPreference("zoomPercent", nextUiZoom(viewPreferences.zoomPercent, -1))}>−</button>
+                <output aria-label="当前界面缩放比例">{viewPreferences.zoomPercent}%</output>
+                <button aria-label="放大界面" disabled={viewPreferences.zoomPercent >= 150} onClick={() => updateViewPreference("zoomPercent", nextUiZoom(viewPreferences.zoomPercent, 1))}>＋</button>
+              </div>
+            </div>
             <button role="switch" aria-checked={viewPreferences.clickEffects} onClick={() => updateViewPreference("clickEffects", !viewPreferences.clickEffects)}>
               <span><strong>左右键点击反馈</strong><small>显示蓝色左键与橙色右键波纹</small></span><i className={viewPreferences.clickEffects ? "on" : ""}><em /></i>
             </button>

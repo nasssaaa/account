@@ -11,6 +11,7 @@ import { matchFieldSetByTableName } from "./field-set-matching";
 import { loadPublicFieldSets } from "./fieldset-storage";
 import { evaluateFieldSet, indexToColumn } from "./formula-engine";
 import { sampleWorkbook, starterFieldSet } from "./sample-data";
+import { defaultUiZoom, nextUiZoom, normalizeUiZoom, uiZoomShortcutDirection } from "./ui-zoom";
 import { parseExcelFile } from "./workbook-parser";
 
 interface ResultEntry {
@@ -99,7 +100,27 @@ export default function UserWorkbench() {
   const [importProgress, setImportProgress] = useState<{ current: number; total: number } | null>(null);
   const [notice, setNotice] = useState<{ kind: "error" | "info"; text: string } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [zoomPercent, setZoomPercent] = useState(defaultUiZoom);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const previousZoom = root.style.zoom;
+    root.style.zoom = `${normalizeUiZoom(zoomPercent)}%`;
+    return () => { root.style.zoom = previousZoom; };
+  }, [zoomPercent]);
+
+  useEffect(() => {
+    const handleZoomShortcut = (event: KeyboardEvent) => {
+      const direction = uiZoomShortcutDirection(event);
+      if (direction === 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setZoomPercent((current) => nextUiZoom(current, direction));
+    };
+    window.addEventListener("keydown", handleZoomShortcut, true);
+    return () => window.removeEventListener("keydown", handleZoomShortcut, true);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;

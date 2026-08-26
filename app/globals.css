@@ -875,6 +875,8 @@ button { color: inherit; font: inherit; }
 .user-chart-legend { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 14px; }
 .user-chart-legend > span { display: grid; grid-template-columns: 9px auto; gap: 2px 6px; align-items: center; }
 .user-chart-legend i { width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 10px currentColor; }
+.user-chart-legend .overlap i { background: #55c993; box-shadow: 0 0 10px rgba(85,201,147,.48); }
+.user-chart-legend .overlap strong { color: #8ee2b9; }
 .user-chart-legend em { color: #aab6bc; font-size: 11px; font-style: normal; }
 .user-chart-legend strong { grid-column: 2; color: #e0e8eb; font: 600 13px var(--font-geist-mono); }
 .user-chart-legend small { grid-column: 2; color: #64737b; font-size: 10px; }
@@ -886,6 +888,8 @@ button { color: inherit; font: inherit; }
 .user-chart-canvas .chart-axis-title { fill: #9aa8af; font: 12px var(--font-geist-sans); }
 .user-chart-canvas .chart-series .chart-line { filter: drop-shadow(0 3px 6px rgba(0,0,0,.35)); }
 .user-chart-canvas .chart-series .chart-area { pointer-events: none; }
+.user-chart-canvas .chart-area { pointer-events: none; }
+.user-chart-canvas .chart-area-overlap { filter: drop-shadow(0 4px 9px rgba(64,192,132,.13)); }
 .user-chart-canvas .chart-series circle { opacity: .32; stroke: #10171b; stroke-width: 1.5; vector-effect: non-scaling-stroke; transition: opacity .12s, r .12s; }
 .user-chart-canvas .chart-series circle:hover { opacity: 1; r: 5px; }
 .user-field-switcher { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }

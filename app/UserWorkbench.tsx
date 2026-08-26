@@ -144,28 +144,45 @@ function BalanceComparisonChart({
     { key: "comparison", label: "对方表", color: "#e5a260", data: comparison },
   ];
   const allPoints = series.flatMap((item) => item.data.points);
-  const rawXMinimum = Math.min(0, ...allPoints.map((point) => point.cumulativeAmount));
-  const rawXMaximum = Math.max(0, ...allPoints.map((point) => point.cumulativeAmount));
   const rawYMinimum = Math.min(...allPoints.map((point) => point.balance));
   const rawYMaximum = Math.max(...allPoints.map((point) => point.balance));
-  const xPadding = rawXMinimum === rawXMaximum ? Math.max(1, Math.abs(rawXMinimum) * 0.08) : 0;
   const yPadding = rawYMinimum === rawYMaximum ? Math.max(1, Math.abs(rawYMinimum) * 0.08) : (rawYMaximum - rawYMinimum) * 0.08;
-  const xMinimum = rawXMinimum - xPadding;
-  const xMaximum = rawXMaximum + xPadding;
+  const maximumStep = Math.max(1, ...allPoints.map((point) => point.step));
   const yMinimum = rawYMinimum - yPadding;
   const yMaximum = rawYMaximum + yPadding;
-  const xRange = xMaximum - xMinimum || 1;
   const yRange = yMaximum - yMinimum || 1;
-  const project = (point: { cumulativeAmount: number; balance: number }) => ({
-    x: plot.left + (point.cumulativeAmount - xMinimum) / xRange * (width - plot.left - plot.right),
+  const project = (point: { step: number; balance: number }) => ({
+    x: plot.left + point.step / maximumStep * (width - plot.left - plot.right),
     y: plot.top + (yMaximum - point.balance) / yRange * (height - plot.top - plot.bottom),
   });
-  const ticks = Array.from({ length: 6 }, (_, index) => index / 5);
+  const yTicks = Array.from({ length: 6 }, (_, index) => index / 5);
+  const xTicks = maximumStep <= 6
+    ? Array.from({ length: maximumStep + 1 }, (_, index) => index)
+    : Array.from(new Set(Array.from({ length: 6 }, (_, index) => Math.round(index * maximumStep / 5))));
   const plotBottom = height - plot.bottom;
+  const renderedSeries = series.map((item) => {
+    const sampled = sampleBalanceCurve(item.data.points, 220);
+    const projected = sampled.map(project);
+    const linePath = smoothLinePath(projected);
+    return {
+      ...item,
+      sampled,
+      projected,
+      linePath,
+      areaPath: projected.length === 0
+        ? ""
+        : `${linePath} L ${projected.at(-1)?.x ?? plot.left} ${plotBottom} L ${projected[0].x} ${plotBottom} Z`,
+    };
+  });
+  const primaryAreaPath = renderedSeries.find((item) => item.key === "primary")?.areaPath ?? "";
+  const comparisonAreaPath = renderedSeries.find((item) => item.key === "comparison")?.areaPath ?? "";
   return <article className={`user-balance-chart ${kind}`} aria-label={`${kind === "gold" ? "金" : "款"}余额走势`}>
     <header>
       <div><strong>{kind === "gold" ? "金余额走势" : "款余额走势"}</strong><small>List 数值从大到小累计</small></div>
-      <div className="user-chart-legend">{series.map((item) => <span key={item.key}><i style={{ background: item.color }} /><em>{item.label}</em><strong>期末 {formatNumber(item.data.declaredEndBalance ?? item.data.endBalance, decimalPlaces)}</strong><small>{item.data.itemCount} 项</small></span>)}</div>
+      <div className="user-chart-legend">
+        {series.map((item) => <span key={item.key}><i style={{ background: item.color }} /><em>{item.label}</em><strong>期末 {formatNumber(item.data.declaredEndBalance ?? item.data.endBalance, decimalPlaces)}</strong><small>{item.data.itemCount} 项</small></span>)}
+        <span className="overlap"><i /><em>重叠区域</em><strong>绿色渐变</strong><small>两块填充的交叠部分</small></span>
+      </div>
     </header>
     <div className="user-chart-canvas">
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${kind === "gold" ? "金" : "款"}累计发生额与余额双折线图`}>
@@ -178,32 +195,34 @@ function BalanceComparisonChart({
           <clipPath id={`${kind}-chart-plot`}>
             <rect x={plot.left} y={plot.top} width={width - plot.left - plot.right} height={height - plot.top - plot.bottom} />
           </clipPath>
+          <clipPath id={`${kind}-comparison-area`}>
+            <path d={comparisonAreaPath} />
+          </clipPath>
+          <linearGradient id={`${kind}-overlap-area-gradient`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#65dca5" stopOpacity="0.58" />
+            <stop offset="62%" stopColor="#49b986" stopOpacity="0.28" />
+            <stop offset="100%" stopColor="#49b986" stopOpacity="0.04" />
+          </linearGradient>
         </defs>
-        {ticks.map((ratio) => {
+        {yTicks.map((ratio) => {
           const y = plot.top + ratio * (height - plot.top - plot.bottom);
           const value = yMaximum - ratio * yRange;
           return <g key={`y-${ratio}`}><line className="chart-grid" x1={plot.left} x2={width - plot.right} y1={y} y2={y} /><text className="chart-tick" x={plot.left - 10} y={y + 4} textAnchor="end">{formatCompactNumber(value)}</text></g>;
         })}
-        {ticks.map((ratio) => {
-          const x = plot.left + ratio * (width - plot.left - plot.right);
-          const value = xMinimum + ratio * xRange;
-          return <g key={`x-${ratio}`}><line className="chart-grid vertical" x1={x} x2={x} y1={plot.top} y2={height - plot.bottom} /><text className="chart-tick" x={x} y={height - plot.bottom + 20} textAnchor="middle">{formatCompactNumber(value)}</text></g>;
+        {xTicks.map((step) => {
+          const x = plot.left + step / maximumStep * (width - plot.left - plot.right);
+          return <g key={`x-${step}`}><line className="chart-grid vertical" x1={x} x2={x} y1={plot.top} y2={height - plot.bottom} /><text className="chart-tick" x={x} y={height - plot.bottom + 20} textAnchor="middle">{step}</text></g>;
         })}
-        <text className="chart-axis-title" x={(plot.left + width - plot.right) / 2} y={height - 9} textAnchor="middle">累计发生额（大 → 小依次累加）</text>
+        <text className="chart-axis-title" x={(plot.left + width - plot.right) / 2} y={height - 9} textAnchor="middle">发生额顺序号（0 为期初，向右递增）</text>
         <text className="chart-axis-title" x={14} y={(plot.top + height - plot.bottom) / 2} textAnchor="middle" transform={`rotate(-90 14 ${(plot.top + height - plot.bottom) / 2})`}>余额</text>
-        {series.map((item) => {
-          const sampled = sampleBalanceCurve(item.data.points, 220);
-          const projected = sampled.map(project);
-          const linePath = smoothLinePath(projected);
-          const areaPath = projected.length === 0
-            ? ""
-            : `${linePath} L ${projected.at(-1)?.x ?? plot.left} ${plotBottom} L ${projected[0].x} ${plotBottom} Z`;
-          return <g key={item.key} className={`chart-series ${item.key}`} clipPath={`url(#${kind}-chart-plot)`}>
-            <path className="chart-area" d={areaPath} fill={`url(#${kind}-${item.key}-area-gradient)`} />
-            <path className="chart-line" d={linePath} fill="none" stroke={item.color} strokeWidth="3.4" vectorEffect="non-scaling-stroke" />
-            {projected.map((point, index) => <circle key={sampled[index].step} cx={point.x} cy={point.y} r="3.2" fill={item.color}><title>{`${item.label} · 第 ${sampled[index].step} 项 · 累计发生额 ${formatNumber(sampled[index].cumulativeAmount, decimalPlaces)} · 余额 ${formatNumber(sampled[index].balance, decimalPlaces)}`}</title></circle>)}
-          </g>;
-        })}
+        <g clipPath={`url(#${kind}-chart-plot)`}>
+          {renderedSeries.map((item) => <path key={`${item.key}-area`} className={`chart-area ${item.key}`} d={item.areaPath} fill={`url(#${kind}-${item.key}-area-gradient)`} />)}
+          <path className="chart-area chart-area-overlap" d={primaryAreaPath} fill={`url(#${kind}-overlap-area-gradient)`} clipPath={`url(#${kind}-comparison-area)`} />
+          {renderedSeries.map((item) => <g key={item.key} className={`chart-series ${item.key}`}>
+            <path className="chart-line" d={item.linePath} fill="none" stroke={item.color} strokeWidth="3.4" vectorEffect="non-scaling-stroke" />
+            {item.projected.map((point, index) => <circle key={item.sampled[index].step} cx={point.x} cy={point.y} r="3.2" fill={item.color}><title>{`${item.label} · 第 ${item.sampled[index].step} 项 · 累计发生额 ${formatNumber(item.sampled[index].cumulativeAmount, decimalPlaces)} · 余额 ${formatNumber(item.sampled[index].balance, decimalPlaces)}`}</title></circle>)}
+          </g>)}
+        </g>
       </svg>
     </div>
   </article>;

@@ -24,6 +24,26 @@ test("List comparison ignores addresses and element order", () => {
   assert.deepEqual(result?.primaryOnly, []);
 });
 
+test("List comparison rounds numeric elements to two decimal places before matching", () => {
+  const result = compareFieldResults(
+    [listField],
+    new Map([["list", list("list", ["A1", "A2", "A3"], [1.234, 1.235, -1.235])]]),
+    new Map([["list", list("list", ["C1", "C2", "C3"], [1.23, 1.24, -1.24])]]),
+  ).get("list");
+  assert.equal(result?.status, "equal");
+});
+
+test("List comparison still reports values that round to different amounts", () => {
+  const result = compareFieldResults(
+    [listField],
+    new Map([["list", list("list", ["A1"], [1.234])]]),
+    new Map([["list", list("list", ["C1"], [1.235])]]),
+  ).get("list");
+  assert.equal(result?.status, "different");
+  assert.deepEqual(result?.primaryOnly, [{ address: "A1", value: 1.234 }]);
+  assert.deepEqual(result?.comparisonOnly, [{ address: "C1", value: 1.235 }]);
+});
+
 test("List comparison reports unmatched duplicate values and their source cells", () => {
   const result = compareFieldResults(
     [listField],

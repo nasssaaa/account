@@ -20,17 +20,21 @@ export interface FieldComparison {
   error?: string;
 }
 
-function numberToken(value: number): string {
+const listComparisonDecimalPlaces = 2;
+
+function roundedListNumberToken(value: number): string {
   if (Number.isNaN(value)) return "number:NaN";
   if (!Number.isFinite(value)) return `number:${value}`;
-  if (Object.is(value, -0)) return "number:0";
-  return `number:${value.toPrecision(12)}`;
+  const factor = 10 ** listComparisonDecimalPlaces;
+  const scaled = Math.abs(value) * factor;
+  const rounded = Math.sign(value) * Math.round(scaled + Number.EPSILON * Math.max(1, scaled)) / factor;
+  return `number:${Object.is(rounded, -0) ? "0.00" : rounded.toFixed(listComparisonDecimalPlaces)}`;
 }
 
 function primitiveToken(value: CellPrimitive): string {
   if (value === null) return "null";
   if (value instanceof Date) return `date:${value.getTime()}`;
-  if (typeof value === "number") return numberToken(value);
+  if (typeof value === "number") return roundedListNumberToken(value);
   return `${typeof value}:${String(value)}`;
 }
 

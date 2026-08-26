@@ -588,9 +588,11 @@ export default function ExcelWorkbench() {
       const filename = await downloadComparisonExcel({
         currentWorkbookName: workbook.name,
         currentSheetName: boundSheet.name,
+        currentSheet: boundSheet,
         currentFieldSetName: activeFieldSet.name,
         comparisonWorkbookName: resolvedComparisonWorkbook.name,
         comparisonSheetName: comparisonSheet.name,
+        comparisonSheet,
         comparisonFieldSetName: comparisonFieldSet.name,
         listDecimalPlaces: comparisonDecimalPlaces,
         listTolerance: comparisonTolerance,
@@ -1305,7 +1307,7 @@ export default function ExcelWorkbench() {
             {resolvedComparisonWorkbook && <label><span>工作表</span><select value={comparisonSheet?.id ?? ""} onChange={(event) => setComparisonSheetId(event.target.value)} aria-label="选择对比工作表">{resolvedComparisonWorkbook.sheets.map((sheet) => <option key={sheet.id} value={sheet.id}>{sheet.name}</option>)}</select></label>}
             <label title="List 中的数值先按所选小数位四舍五入，再进行元素匹配"><span>匹配精度</span><select value={comparisonDecimalPlaces} onChange={(event) => setComparisonDecimalPlaces(Number(event.target.value))} aria-label="选择 List 四舍五入匹配精度">{Array.from({ length: 9 }, (_, places) => <option key={places} value={places}>{places === 0 ? "整数" : `${places} 位小数`}</option>)}</select></label>
             <label title="List 数值四舍五入后，差值不超过该范围即视为匹配"><span>容许误差</span><div className="comparison-tolerance"><span>±</span><input type="number" min="0" step="any" value={comparisonToleranceInput} onChange={(event) => setComparisonToleranceInput(event.target.value)} onBlur={() => setComparisonToleranceInput(String(comparisonTolerance))} aria-label="设置 List 数值匹配容许误差" /></div></label>
-            <button className="comparison-export" disabled={!comparisonActive} onClick={() => void exportComparison()} title={comparisonActive ? "导出对比概览、字段结果，并为每个 List 字段生成独立工作表" : "请先选择有效的对比工作表"}><Download size={12} /> 导出对比结果</button>
+            <button className="comparison-export" disabled={!comparisonActive} onClick={() => void exportComparison()} title={comparisonActive ? "导出对比概览和字段结果；每个列表字段单独成表，差异单元格附带来源整行" : "请先选择有效的对比工作表"}><Download size={12} /> 导出对比结果</button>
             {loadingComparisonWorkbookId && <div className="comparison-loading">正在按需加载对比工作簿…</div>}
             {resolvedComparisonWorkbook && comparisonIsSameTable && <div className="comparison-warning"><AlertCircle size={12} /> 请选择与当前目标表不同的工作表</div>}
             {resolvedComparisonWorkbook && resolvedComparisonWorkbook.id !== workbook.id && !comparisonFieldSet && <div className="comparison-warning"><AlertCircle size={12} /> 对比工作簿尚未绑定字段集</div>}

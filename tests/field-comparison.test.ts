@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { FieldDefinition, FieldResult } from "../app/domain";
+import type { CellPrimitive, FieldDefinition, FieldResult, ParsedSheet } from "../app/domain";
 import { buildComparisonExportData } from "../app/comparison-export";
 import { compareFieldResults } from "../app/field-comparison";
 
@@ -13,6 +13,19 @@ function list(fieldId: string, addresses: string[], values: Array<string | numbe
 
 function number(value: number | null): FieldResult {
   return { fieldId: "number", value: { kind: "number", value } };
+}
+
+function exportSheet(name: string, rowCount: number, colCount: number, rows: Record<number, CellPrimitive[]> = {}): ParsedSheet {
+  const cells: ParsedSheet["cells"] = Array.from({ length: rowCount }, () => (
+    Array.from({ length: colCount }, () => ({ value: null, display: "" }))
+  ));
+  for (const [rowNumber, values] of Object.entries(rows)) {
+    const row = Number(rowNumber) - 1;
+    values.forEach((value, column) => {
+      cells[row][column] = { value, display: value === null ? "" : String(value) };
+    });
+  }
+  return { id: `sheet-${name}`, name, rowCount, colCount, cells };
 }
 
 test("List comparison ignores addresses and element order", () => {
@@ -194,6 +207,14 @@ test("calculation errors are shown as unavailable comparisons", () => {
 });
 
 test("comparison export contains matched and one-sided List details", () => {
+  const currentSheet = exportSheet("Sheet1", 2, 3, {
+    1: [88.04, "当前匹配", "M-001"],
+    2: [100, "当前差异", "M-002"],
+  });
+  const comparisonSheet = exportSheet("明细", 10, 8, {
+    9: ["对比匹配", "D-009", null, null, null, null, null, 88.04],
+    10: ["对比差异", "D-010", null, null, null, null, null, 200],
+  });
   const comparisons = compareFieldResults(
     [listField],
     new Map([["list", list("list", ["A1", "A2"], [88.04, 100])]]),
@@ -203,9 +224,11 @@ test("comparison export contains matched and one-sided List details", () => {
   const exported = buildComparisonExportData({
     currentWorkbookName: "当前.xlsx",
     currentSheetName: "Sheet1",
+    currentSheet,
     currentFieldSetName: "当前字段集",
     comparisonWorkbookName: "对比.xlsx",
     comparisonSheetName: "明细",
+    comparisonSheet,
     comparisonFieldSetName: "对比字段集",
     listDecimalPlaces: 2,
     listTolerance: 1,
@@ -216,14 +239,37 @@ test("comparison export contains matched and one-sided List details", () => {
   assert.equal(exported.listSheets.length, 1);
   assert.equal(exported.listSheets[0].fieldName, "明细");
   assert.equal(exported.listSheets[0].sheetName, "明细");
-  assert.deepEqual(exported.listSheets[0].rows, [
-    { 匹配状态: "仅 当前字段集", 当前单元格: "A2", 当前值: 100, 对比单元格: "", 对比值: "" },
-    { 匹配状态: "仅 对比字段集", 当前单元格: "", 当前值: "", 对比单元格: "H10", 对比值: 200 },
-    { 匹配状态: "两字段集匹配", 当前单元格: "A1", 当前值: 88.04, 对比单元格: "H9", 对比值: 88.04 },
+  assert.deepEqual(exported.listSheets[0].rows.map((row) => ({
+    对比结果: row.对比结果,
+    本表单元格: row.本表单元格,
+    本表值: row.本表值,
+    对方表单元格: row.对方表单元格,
+    对方表值: row.对方表值,
+  })), [
+    { 对比结果: "仅 当前字段集", 本表单元格: "A2", 本表值: 100, 对方表单元格: "", 对方表值: "" },
+    { 对比结果: "仅 对比字段集", 本表单元格: "", 本表值: "", 对方表单元格: "H10", 对方表值: 200 },
+    { 对比结果: "两边都有（匹配成功）", 本表单元格: "A1", 本表值: 88.04, 对方表单元格: "H9", 对方表值: 88.04 },
   ]);
-  assert.equal(exported.fieldRows[0].当前表独有, 1);
-  assert.equal(exported.fieldRows[0].对比表独有, 1);
-  assert.ok(exported.overviewRows.some(([label, value]) => label === "List 容许误差" && value === "±1"));
+  assert.deepEqual(exported.listSheets[0].headers, [
+    "对比结果", "通俗说明", "数据来自文件", "数据来自工作表", "原始行号",
+    "本表单元格", "本表值", "对方表单元格", "对方表值",
+    "差异所在整行-A列", "差异所在整行-B列", "差异所在整行-C列", "差异所在整行-D列",
+    "差异所在整行-E列", "差异所在整行-F列", "差异所在整行-G列", "差异所在整行-H列",
+  ]);
+  assert.equal(exported.listSheets[0].rows[0]["数据来自文件"], "当前.xlsx");
+  assert.equal(exported.listSheets[0].rows[0]["原始行号"], 2);
+  assert.equal(exported.listSheets[0].rows[0]["差异所在整行-A列"], 100);
+  assert.equal(exported.listSheets[0].rows[0]["差异所在整行-B列"], "当前差异");
+  assert.equal(exported.listSheets[0].rows[0]["差异所在整行-C列"], "M-002");
+  assert.equal(exported.listSheets[0].rows[1]["数据来自文件"], "对比.xlsx");
+  assert.equal(exported.listSheets[0].rows[1]["原始行号"], 10);
+  assert.equal(exported.listSheets[0].rows[1]["差异所在整行-A列"], "对比差异");
+  assert.equal(exported.listSheets[0].rows[1]["差异所在整行-B列"], "D-010");
+  assert.equal(exported.listSheets[0].rows[1]["差异所在整行-H列"], 200);
+  assert.equal(exported.listSheets[0].rows[2]["差异所在整行-A列"], "");
+  assert.equal(exported.fieldRows[0].只在本表出现的数量, 1);
+  assert.equal(exported.fieldRows[0].只在对方表出现的数量, 1);
+  assert.ok(exported.overviewRows.some(([label, value]) => label === "允许相差" && value === "±1"));
 });
 
 test("comparison export disambiguates one-sided rows when both field sets share a name", () => {
@@ -236,16 +282,18 @@ test("comparison export disambiguates one-sided rows when both field sets share 
   const exported = buildComparisonExportData({
     currentWorkbookName: "甲.xlsx",
     currentSheetName: "Sheet1",
+    currentSheet: exportSheet("甲", 1, 2, { 1: [100, "甲行"] }),
     currentFieldSetName: "共用字段集",
     comparisonWorkbookName: "乙.xlsx",
     comparisonSheetName: "Sheet1",
+    comparisonSheet: exportSheet("乙", 1, 2, { 1: ["乙行", 200] }),
     comparisonFieldSetName: "共用字段集",
     listDecimalPlaces: 2,
     listTolerance: 0,
     fields: [listField],
     comparisons,
   });
-  assert.deepEqual(exported.listSheets[0].rows.map((row) => row.匹配状态), [
+  assert.deepEqual(exported.listSheets[0].rows.map((row) => row.对比结果), [
     "仅 共用字段集（甲.xlsx）",
     "仅 共用字段集（乙.xlsx）",
   ]);
@@ -274,9 +322,11 @@ test("comparison export gives each List field a unique Excel-safe worksheet", ()
   const exported = buildComparisonExportData({
     currentWorkbookName: "当前.xlsx",
     currentSheetName: "Sheet1",
+    currentSheet: exportSheet("当前", 1, 4),
     currentFieldSetName: "当前字段集",
     comparisonWorkbookName: "对比.xlsx",
     comparisonSheetName: "Sheet1",
+    comparisonSheet: exportSheet("对比", 1, 4),
     comparisonFieldSetName: "对比字段集",
     listDecimalPlaces: 2,
     listTolerance: 1,

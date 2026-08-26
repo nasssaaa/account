@@ -1,12 +1,14 @@
-import type { CellPrimitive, FieldDefinition } from "./domain";
+import type { CellPrimitive, FieldDefinition, ParsedSheet } from "./domain";
 import type { FieldComparison } from "./field-comparison";
 
 export interface ComparisonExportInput {
   currentWorkbookName: string;
   currentSheetName: string;
+  currentSheet: ParsedSheet;
   currentFieldSetName: string;
   comparisonWorkbookName: string;
   comparisonSheetName: string;
+  comparisonSheet: ParsedSheet;
   comparisonFieldSetName: string;
   listDecimalPlaces: number;
   listTolerance: number;
@@ -22,11 +24,22 @@ export interface ComparisonExportData {
     fieldId: string;
     fieldName: string;
     sheetName: string;
+    headers: string[];
     rows: Array<Record<string, string | number>>;
   }>;
 }
 
-const listHeaders = ["匹配状态", "当前单元格", "当前值", "对比单元格", "对比值"];
+const baseListHeaders = [
+  "对比结果",
+  "通俗说明",
+  "数据来自文件",
+  "数据来自工作表",
+  "原始行号",
+  "本表单元格",
+  "本表值",
+  "对方表单元格",
+  "对方表值",
+];
 const reservedSheetNames = new Set(["对比概览", "字段结果"]);
 
 function statusText(comparison: FieldComparison | undefined): string {
@@ -39,6 +52,37 @@ function exportCellValue(value: CellPrimitive | undefined): string | number {
   if (value instanceof Date) return value.toISOString();
   if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
   return value;
+}
+
+function excelColumnName(index: number): string {
+  let value = index + 1;
+  let result = "";
+  while (value > 0) {
+    const remainder = (value - 1) % 26;
+    result = String.fromCharCode(65 + remainder) + result;
+    value = Math.floor((value - 1) / 26);
+  }
+  return result;
+}
+
+function rowHeaders(columnCount: number): string[] {
+  return Array.from({ length: columnCount }, (_, index) => `差异所在整行-${excelColumnName(index)}列`);
+}
+
+function emptyRowColumns(headers: readonly string[]): Record<string, string> {
+  return Object.fromEntries(headers.map((header) => [header, ""]));
+}
+
+function exportedSourceRow(sheet: ParsedSheet, address: string, headers: readonly string[]): Record<string, string | number> {
+  const match = address.match(/^[A-Z]+(\d+)$/i);
+  if (!match) return emptyRowColumns(headers);
+  const row = sheet.cells[Number(match[1]) - 1] ?? [];
+  return Object.fromEntries(headers.map((header, index) => [header, exportCellValue(row[index]?.value)]));
+}
+
+function sourceRowNumber(address: string): string | number {
+  const match = address.match(/^[A-Z]+(\d+)$/i);
+  return match ? Number(match[1]) : "";
 }
 
 function resultValue(comparison: FieldComparison | undefined, side: "primary" | "comparison"): string | number {
@@ -85,15 +129,18 @@ export function buildComparisonExportData(input: ComparisonExportInput): Compari
   }
 
   const overviewRows: ComparisonExportData["overviewRows"] = [
+    ["阅读方法", "先看“字段结果”了解哪些字段不同，再打开对应字段名称的工作表查看具体差异。"],
+    ["列表明细说明", "没有匹配到的数据排在上面，已匹配的数据排在下面。"],
+    ["整行数据说明", "有差异的数据会带出它在原工作表中的整行内容，并注明来自哪个文件和第几行。"],
     ["导出时间", generatedAt.toLocaleString("zh-CN")],
-    ["当前工作簿", input.currentWorkbookName],
-    ["当前工作表", input.currentSheetName],
-    ["当前字段集", input.currentFieldSetName],
-    ["对比工作簿", input.comparisonWorkbookName],
-    ["对比工作表", input.comparisonSheetName],
-    ["对比字段集", input.comparisonFieldSetName],
-    ["List 匹配精度", input.listDecimalPlaces === 0 ? "整数" : `${input.listDecimalPlaces} 位小数`],
-    ["List 容许误差", `±${input.listTolerance}`],
+    ["本表文件", input.currentWorkbookName],
+    ["本表工作表", input.currentSheetName],
+    ["本表使用的字段集", input.currentFieldSetName],
+    ["对方文件", input.comparisonWorkbookName],
+    ["对方工作表", input.comparisonSheetName],
+    ["对方使用的字段集", input.comparisonFieldSetName],
+    ["列表数字保留位数", input.listDecimalPlaces === 0 ? "整数" : `${input.listDecimalPlaces} 位小数`],
+    ["允许相差", `±${input.listTolerance}`],
     ["字段总数", input.comparisons.size],
     ["一致字段", equal],
     ["不同字段", different],
@@ -103,18 +150,18 @@ export function buildComparisonExportData(input: ComparisonExportInput): Compari
   const fieldRows = input.fields.map((field) => {
     const comparison = input.comparisons.get(field.id);
     return {
-      字段名: field.name,
-      备注名: field.remark ?? "",
-      类型: field.type === "list" ? "List" : "Number",
-      状态: statusText(comparison),
-      "当前值/数量": resultValue(comparison, "primary"),
-      "对比值/数量": resultValue(comparison, "comparison"),
-      差值: comparison?.fieldType === "number" && comparison.numberDelta !== undefined
+      字段名称: field.name,
+      "备注（中文名）": field.remark ?? "",
+      字段类型: field.type === "list" ? "列表" : "数值",
+      对比结果: statusText(comparison),
+      "本表结果（数值或条数）": resultValue(comparison, "primary"),
+      "对方表结果（数值或条数）": resultValue(comparison, "comparison"),
+      相差多少: comparison?.fieldType === "number" && comparison.numberDelta !== undefined
         ? comparison.numberDelta ?? ""
         : "",
-      当前表独有: comparison?.primaryOnly.length ?? 0,
-      对比表独有: comparison?.comparisonOnly.length ?? 0,
-      错误信息: comparison?.error ?? "",
+      只在本表出现的数量: comparison?.primaryOnly.length ?? 0,
+      只在对方表出现的数量: comparison?.comparisonOnly.length ?? 0,
+      无法对比的原因: comparison?.error ?? "",
     };
   });
 
@@ -122,45 +169,69 @@ export function buildComparisonExportData(input: ComparisonExportInput): Compari
   const listSheets: ComparisonExportData["listSheets"] = [];
   const primaryOnlyStatus = oneSidedStatus(input, "primary");
   const comparisonOnlyStatus = oneSidedStatus(input, "comparison");
+  const sourceRowHeaders = rowHeaders(Math.max(input.currentSheet.colCount, input.comparisonSheet.colCount));
+  const rowColumnDefaults = emptyRowColumns(sourceRowHeaders);
   for (const field of input.fields) {
     const comparison = input.comparisons.get(field.id);
     if (field.type !== "list") continue;
     const rows: Array<Record<string, string | number>> = [];
     if (!comparison || comparison.fieldType !== "list" || comparison.status === "error") {
       rows.push({
-        匹配状态: "无法比较",
-        当前单元格: "",
-        当前值: comparison?.error ?? "缺少对比结果",
-        对比单元格: "",
-        对比值: "",
+        对比结果: "无法比较",
+        通俗说明: comparison?.error ?? "没有得到对比结果，请检查字段公式。",
+        数据来自文件: "",
+        数据来自工作表: "",
+        原始行号: "",
+        本表单元格: "",
+        本表值: "",
+        对方表单元格: "",
+        对方表值: "",
+        ...rowColumnDefaults,
       });
     } else {
       // One-sided differences are intentionally exported first so reconciliation starts at the top.
       for (const item of comparison.primaryOnly) {
         rows.push({
-          匹配状态: primaryOnlyStatus,
-          当前单元格: item.address,
-          当前值: exportCellValue(item.value),
-          对比单元格: "",
-          对比值: "",
+          对比结果: primaryOnlyStatus,
+          通俗说明: "这个值在本表中存在，但在对方表中没有找到可匹配的值，请核对这一行。",
+          数据来自文件: input.currentWorkbookName,
+          数据来自工作表: input.currentSheetName,
+          原始行号: sourceRowNumber(item.address),
+          本表单元格: item.address,
+          本表值: exportCellValue(item.value),
+          对方表单元格: "",
+          对方表值: "",
+          ...rowColumnDefaults,
+          ...exportedSourceRow(input.currentSheet, item.address, sourceRowHeaders),
         });
       }
       for (const item of comparison.comparisonOnly) {
         rows.push({
-          匹配状态: comparisonOnlyStatus,
-          当前单元格: "",
-          当前值: "",
-          对比单元格: item.address,
-          对比值: exportCellValue(item.value),
+          对比结果: comparisonOnlyStatus,
+          通俗说明: "这个值在对方表中存在，但在本表中没有找到可匹配的值，请核对这一行。",
+          数据来自文件: input.comparisonWorkbookName,
+          数据来自工作表: input.comparisonSheetName,
+          原始行号: sourceRowNumber(item.address),
+          本表单元格: "",
+          本表值: "",
+          对方表单元格: item.address,
+          对方表值: exportCellValue(item.value),
+          ...rowColumnDefaults,
+          ...exportedSourceRow(input.comparisonSheet, item.address, sourceRowHeaders),
         });
       }
       for (const match of comparison.listMatches) {
         rows.push({
-          匹配状态: "两字段集匹配",
-          当前单元格: match.primary.address,
-          当前值: exportCellValue(match.primary.value),
-          对比单元格: match.comparison.address,
-          对比值: exportCellValue(match.comparison.value),
+          对比结果: "两边都有（匹配成功）",
+          通俗说明: "本表和对方表都找到了这个值，不需要处理。",
+          数据来自文件: "",
+          数据来自工作表: "",
+          原始行号: "",
+          本表单元格: match.primary.address,
+          本表值: exportCellValue(match.primary.value),
+          对方表单元格: match.comparison.address,
+          对方表值: exportCellValue(match.comparison.value),
+          ...rowColumnDefaults,
         });
       }
     }
@@ -168,6 +239,7 @@ export function buildComparisonExportData(input: ComparisonExportInput): Compari
       fieldId: field.id,
       fieldName: field.name,
       sheetName: uniqueListSheetName(field.name, usedSheetNames),
+      headers: [...baseListHeaders, ...sourceRowHeaders],
       rows,
     });
   }
@@ -199,11 +271,16 @@ export async function downloadComparisonExcel(input: ComparisonExportInput): Pro
   XLSX.utils.book_append_sheet(workbook, overviewSheet, "对比概览");
   XLSX.utils.book_append_sheet(workbook, fieldSheet, "字段结果");
   for (const listData of data.listSheets) {
-    const listSheet = XLSX.utils.json_to_sheet(listData.rows, { header: listHeaders });
+    const listSheet = XLSX.utils.json_to_sheet(listData.rows, { header: listData.headers });
     listSheet["!cols"] = [
-      { wch: 14 }, { wch: 14 }, { wch: 18 }, { wch: 14 }, { wch: 18 },
+      { wch: 24 }, { wch: 48 }, { wch: 28 }, { wch: 20 }, { wch: 10 },
+      { wch: 14 }, { wch: 18 }, { wch: 14 }, { wch: 18 },
+      ...listData.headers.slice(baseListHeaders.length).map(() => ({ wch: 16 })),
     ];
-    if (listData.rows.length > 0) listSheet["!autofilter"] = { ref: `A1:E${listData.rows.length + 1}` };
+    if (listData.rows.length > 0) {
+      const lastColumn = excelColumnName(listData.headers.length - 1);
+      listSheet["!autofilter"] = { ref: `A1:${lastColumn}${listData.rows.length + 1}` };
+    }
     XLSX.utils.book_append_sheet(workbook, listSheet, listData.sheetName);
   }
   const currentName = safeFilenamePart(input.currentWorkbookName.replace(/\.xlsx?$/i, ""));

@@ -44,6 +44,20 @@ test("List comparison still reports values that round to different amounts", () 
   assert.deepEqual(result?.comparisonOnly, [{ address: "C1", value: 1.235 }]);
 });
 
+test("List comparison supports a caller-selected rounding precision", () => {
+  const primary = new Map([["list", list("list", ["A1"], [1.234])]]);
+  const comparison = new Map([["list", list("list", ["C1"], [1.232])]]);
+  assert.equal(compareFieldResults([listField], primary, comparison).get("list")?.status, "equal");
+  assert.equal(compareFieldResults([listField], primary, comparison, { listDecimalPlaces: 3 }).get("list")?.status, "different");
+});
+
+test("List comparison accepts integer precision and clamps unsupported precision", () => {
+  const primary = new Map([["list", list("list", ["A1"], [1.49])]]);
+  const comparison = new Map([["list", list("list", ["C1"], [1.4])]]);
+  assert.equal(compareFieldResults([listField], primary, comparison, { listDecimalPlaces: 0 }).get("list")?.status, "equal");
+  assert.equal(compareFieldResults([listField], primary, comparison, { listDecimalPlaces: 99 }).get("list")?.status, "different");
+});
+
 test("List comparison reports unmatched duplicate values and their source cells", () => {
   const result = compareFieldResults(
     [listField],

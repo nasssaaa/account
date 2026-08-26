@@ -2,6 +2,10 @@ import type { CellPrimitive, FieldDefinition, FieldResult } from "./domain";
 
 export type FieldComparisonStatus = "equal" | "different" | "error";
 
+export interface FieldComparisonOptions {
+  listDecimalPlaces?: number;
+}
+
 export interface ListDifferenceItem {
   address: string;
   value: CellPrimitive;
@@ -20,21 +24,26 @@ export interface FieldComparison {
   error?: string;
 }
 
-const listComparisonDecimalPlaces = 2;
+const defaultListComparisonDecimalPlaces = 2;
 
-function roundedListNumberToken(value: number): string {
-  if (Number.isNaN(value)) return "number:NaN";
-  if (!Number.isFinite(value)) return `number:${value}`;
-  const factor = 10 ** listComparisonDecimalPlaces;
-  const scaled = Math.abs(value) * factor;
-  const rounded = Math.sign(value) * Math.round(scaled + Number.EPSILON * Math.max(1, scaled)) / factor;
-  return `number:${Object.is(rounded, -0) ? "0.00" : rounded.toFixed(listComparisonDecimalPlaces)}`;
+function normalizedDecimalPlaces(value: number | undefined): number {
+  if (value === undefined || !Number.isFinite(value)) return defaultListComparisonDecimalPlaces;
+  return Math.max(0, Math.min(8, Math.trunc(value)));
 }
 
-function primitiveToken(value: CellPrimitive): string {
+function roundedListNumberToken(value: number, decimalPlaces: number): string {
+  if (Number.isNaN(value)) return "number:NaN";
+  if (!Number.isFinite(value)) return `number:${value}`;
+  const factor = 10 ** decimalPlaces;
+  const scaled = Math.abs(value) * factor;
+  const rounded = Math.sign(value) * Math.round(scaled + Number.EPSILON * Math.max(1, scaled)) / factor;
+  return `number:${Object.is(rounded, -0) ? (0).toFixed(decimalPlaces) : rounded.toFixed(decimalPlaces)}`;
+}
+
+function primitiveToken(value: CellPrimitive, decimalPlaces: number): string {
   if (value === null) return "null";
   if (value instanceof Date) return `date:${value.getTime()}`;
-  if (typeof value === "number") return roundedListNumberToken(value);
+  if (typeof value === "number") return roundedListNumberToken(value, decimalPlaces);
   return `${typeof value}:${String(value)}`;
 }
 
@@ -59,7 +68,7 @@ function errorComparison(field: FieldDefinition, primaryResult: FieldResult | un
   };
 }
 
-function compareList(field: FieldDefinition, primaryResult: FieldResult, comparisonResult: FieldResult): FieldComparison {
+function compareList(field: FieldDefinition, primaryResult: FieldResult, comparisonResult: FieldResult, decimalPlaces: number): FieldComparison {
   const primary = primaryResult.value;
   const comparison = comparisonResult.value;
   if (primary?.kind !== "list" || comparison?.kind !== "list") {
@@ -68,7 +77,7 @@ function compareList(field: FieldDefinition, primaryResult: FieldResult, compari
 
   const comparisonBuckets = new Map<string, number[]>();
   comparison.values.forEach((value, index) => {
-    const key = primitiveToken(value);
+    const key = primitiveToken(value, decimalPlaces);
     const bucket = comparisonBuckets.get(key);
     if (bucket) bucket.push(index);
     else comparisonBuckets.set(key, [index]);
@@ -77,7 +86,7 @@ function compareList(field: FieldDefinition, primaryResult: FieldResult, compari
   const primaryOnly: ListDifferenceItem[] = [];
 
   primary.values.forEach((value, index) => {
-    const bucket = comparisonBuckets.get(primitiveToken(value));
+    const bucket = comparisonBuckets.get(primitiveToken(value, decimalPlaces));
     const matchedIndex = bucket?.pop();
     if (matchedIndex === undefined) {
       primaryOnly.push({ address: primary.addresses[index] ?? "", value });
@@ -127,8 +136,10 @@ export function compareFieldResults(
   fields: readonly FieldDefinition[],
   primaryResults: ReadonlyMap<string, FieldResult>,
   comparisonResults: ReadonlyMap<string, FieldResult>,
+  options: FieldComparisonOptions = {},
 ): Map<string, FieldComparison> {
   const comparisons = new Map<string, FieldComparison>();
+  const listDecimalPlaces = normalizedDecimalPlaces(options.listDecimalPlaces);
   for (const field of fields) {
     const primaryResult = primaryResults.get(field.id);
     const comparisonResult = comparisonResults.get(field.id);
@@ -143,7 +154,7 @@ export function compareFieldResults(
       continue;
     }
     comparisons.set(field.id, field.type === "list"
-      ? compareList(field, primaryResult, comparisonResult)
+      ? compareList(field, primaryResult, comparisonResult, listDecimalPlaces)
       : compareNumber(field, primaryResult, comparisonResult));
   }
   return comparisons;

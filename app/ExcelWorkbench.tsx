@@ -115,6 +115,7 @@ export default function ExcelWorkbench() {
   const [comparisonWorkbookId, setComparisonWorkbookId] = useState("");
   const [comparisonWorkbook, setComparisonWorkbook] = useState<ParsedWorkbook | null>(null);
   const [comparisonSheetId, setComparisonSheetId] = useState("");
+  const [comparisonDecimalPlaces, setComparisonDecimalPlaces] = useState(2);
   const [loadingComparisonWorkbookId, setLoadingComparisonWorkbookId] = useState<string | null>(null);
   const [isWorkbookTreeExpanded, setIsWorkbookTreeExpanded] = useState(true);
   const [explorerMode, setExplorerMode] = useState<ExplorerMode>("workbook");
@@ -354,9 +355,9 @@ export default function ExcelWorkbench() {
   );
   const fieldComparisons = useMemo(
     () => comparisonActive && activeFieldSet
-      ? compareFieldResults(activeFieldSet.fields, results, comparisonResults)
+      ? compareFieldResults(activeFieldSet.fields, results, comparisonResults, { listDecimalPlaces: comparisonDecimalPlaces })
       : new Map<string, FieldComparison>(),
-    [activeFieldSet, comparisonActive, comparisonResults, results],
+    [activeFieldSet, comparisonActive, comparisonDecimalPlaces, comparisonResults, results],
   );
   const comparisonSummary = useMemo(() => {
     let equal = 0;
@@ -1179,6 +1180,7 @@ export default function ExcelWorkbench() {
               {savedWorkbooks.filter((item) => item.id !== workbook.id).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select></label>
             {resolvedComparisonWorkbook && <label><span>工作表</span><select value={comparisonSheet?.id ?? ""} onChange={(event) => setComparisonSheetId(event.target.value)} aria-label="选择对比工作表">{resolvedComparisonWorkbook.sheets.map((sheet) => <option key={sheet.id} value={sheet.id}>{sheet.name}</option>)}</select></label>}
+            <label title="List 中的数值先按所选小数位四舍五入，再进行元素匹配"><span>匹配精度</span><select value={comparisonDecimalPlaces} onChange={(event) => setComparisonDecimalPlaces(Number(event.target.value))} aria-label="选择 List 四舍五入匹配精度">{Array.from({ length: 9 }, (_, places) => <option key={places} value={places}>{places === 0 ? "整数" : `${places} 位小数`}</option>)}</select></label>
             {loadingComparisonWorkbookId && <div className="comparison-loading">正在按需加载对比工作簿…</div>}
             {resolvedComparisonWorkbook && comparisonIsSameTable && <div className="comparison-warning"><AlertCircle size={12} /> 请选择与当前目标表不同的工作表</div>}
             {comparisonActive && <div className="comparison-summary"><span><i className="equal" />{comparisonSummary.equal} 一致</span><span><i className="different" />{comparisonSummary.different} 差异</span>{comparisonSummary.error > 0 && <span><i className="error" />{comparisonSummary.error} 无法比较</span>}</div>}

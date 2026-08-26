@@ -117,6 +117,7 @@ export default function ExcelWorkbench() {
   const [comparisonWorkbook, setComparisonWorkbook] = useState<ParsedWorkbook | null>(null);
   const [comparisonSheetId, setComparisonSheetId] = useState("");
   const [comparisonDecimalPlaces, setComparisonDecimalPlaces] = useState(2);
+  const [comparisonToleranceInput, setComparisonToleranceInput] = useState("1");
   const [loadingComparisonWorkbookId, setLoadingComparisonWorkbookId] = useState<string | null>(null);
   const [isWorkbookTreeExpanded, setIsWorkbookTreeExpanded] = useState(true);
   const [explorerMode, setExplorerMode] = useState<ExplorerMode>("workbook");
@@ -310,6 +311,10 @@ export default function ExcelWorkbench() {
   const activeSheet = workbook.sheets.find((sheet) => sheet.id === activeSheetId) ?? workbook.sheets[0];
   const boundSheet = workbook.sheets.find((sheet) => sheet.id === boundSheetId) ?? workbook.sheets[0];
   const activeFieldSet = fieldSets.find((item) => item.id === activeFieldSetId) ?? fieldSets[0];
+  const parsedComparisonTolerance = Number(comparisonToleranceInput);
+  const comparisonTolerance = comparisonToleranceInput.trim() !== "" && Number.isFinite(parsedComparisonTolerance)
+    ? Math.max(0, parsedComparisonTolerance)
+    : 1;
   const filteredFieldSets = useMemo(() => {
     const query = fieldSetSearch.trim().normalize("NFKC").toLocaleLowerCase("zh-CN");
     if (!query) return fieldSets;
@@ -362,10 +367,11 @@ export default function ExcelWorkbench() {
     () => comparisonActive && activeFieldSet && comparisonFieldSet
       ? compareFieldResults(activeFieldSet.fields, results, comparisonResults, {
         listDecimalPlaces: comparisonDecimalPlaces,
+        listTolerance: comparisonTolerance,
         comparisonFields: comparisonFieldSet.fields,
       })
       : new Map<string, FieldComparison>(),
-    [activeFieldSet, comparisonActive, comparisonDecimalPlaces, comparisonFieldSet, comparisonResults, results],
+    [activeFieldSet, comparisonActive, comparisonDecimalPlaces, comparisonFieldSet, comparisonResults, comparisonTolerance, results],
   );
   const comparisonSummary = useMemo(() => {
     let equal = 0;
@@ -550,6 +556,7 @@ export default function ExcelWorkbench() {
         comparisonSheetName: comparisonSheet.name,
         comparisonFieldSetName: comparisonFieldSet.name,
         listDecimalPlaces: comparisonDecimalPlaces,
+        listTolerance: comparisonTolerance,
         fields: activeFieldSet.fields,
         comparisons: fieldComparisons,
       });
@@ -1226,6 +1233,7 @@ export default function ExcelWorkbench() {
             </select></label>
             {resolvedComparisonWorkbook && <label><span>工作表</span><select value={comparisonSheet?.id ?? ""} onChange={(event) => setComparisonSheetId(event.target.value)} aria-label="选择对比工作表">{resolvedComparisonWorkbook.sheets.map((sheet) => <option key={sheet.id} value={sheet.id}>{sheet.name}</option>)}</select></label>}
             <label title="List 中的数值先按所选小数位四舍五入，再进行元素匹配"><span>匹配精度</span><select value={comparisonDecimalPlaces} onChange={(event) => setComparisonDecimalPlaces(Number(event.target.value))} aria-label="选择 List 四舍五入匹配精度">{Array.from({ length: 9 }, (_, places) => <option key={places} value={places}>{places === 0 ? "整数" : `${places} 位小数`}</option>)}</select></label>
+            <label title="List 数值四舍五入后，差值不超过该范围即视为匹配"><span>容许误差</span><div className="comparison-tolerance"><span>±</span><input type="number" min="0" step="any" value={comparisonToleranceInput} onChange={(event) => setComparisonToleranceInput(event.target.value)} onBlur={() => setComparisonToleranceInput(String(comparisonTolerance))} aria-label="设置 List 数值匹配容许误差" /></div></label>
             <button className="comparison-export" disabled={!comparisonActive} onClick={() => void exportComparison()} title={comparisonActive ? "导出对比概览、字段结果和 List 明细" : "请先选择有效的对比工作表"}><Download size={12} /> 导出对比结果</button>
             {loadingComparisonWorkbookId && <div className="comparison-loading">正在按需加载对比工作簿…</div>}
             {resolvedComparisonWorkbook && comparisonIsSameTable && <div className="comparison-warning"><AlertCircle size={12} /> 请选择与当前目标表不同的工作表</div>}

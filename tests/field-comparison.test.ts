@@ -45,6 +45,7 @@ test("List comparison still reports values that round to different amounts", () 
     [listField],
     new Map([["list", list("list", ["A1"], [1.234])]]),
     new Map([["list", list("list", ["C1"], [1.235])]]),
+    { listTolerance: 0 },
   ).get("list");
   assert.equal(result?.status, "different");
   assert.deepEqual(result?.primaryOnly, [{ address: "A1", value: 1.234 }]);
@@ -54,15 +55,52 @@ test("List comparison still reports values that round to different amounts", () 
 test("List comparison supports a caller-selected rounding precision", () => {
   const primary = new Map([["list", list("list", ["A1"], [1.234])]]);
   const comparison = new Map([["list", list("list", ["C1"], [1.232])]]);
-  assert.equal(compareFieldResults([listField], primary, comparison).get("list")?.status, "equal");
-  assert.equal(compareFieldResults([listField], primary, comparison, { listDecimalPlaces: 3 }).get("list")?.status, "different");
+  assert.equal(compareFieldResults([listField], primary, comparison, { listTolerance: 0 }).get("list")?.status, "equal");
+  assert.equal(compareFieldResults([listField], primary, comparison, { listDecimalPlaces: 3, listTolerance: 0 }).get("list")?.status, "different");
 });
 
 test("List comparison accepts integer precision and clamps unsupported precision", () => {
   const primary = new Map([["list", list("list", ["A1"], [1.49])]]);
   const comparison = new Map([["list", list("list", ["C1"], [1.4])]]);
-  assert.equal(compareFieldResults([listField], primary, comparison, { listDecimalPlaces: 0 }).get("list")?.status, "equal");
-  assert.equal(compareFieldResults([listField], primary, comparison, { listDecimalPlaces: 99 }).get("list")?.status, "different");
+  assert.equal(compareFieldResults([listField], primary, comparison, { listDecimalPlaces: 0, listTolerance: 0 }).get("list")?.status, "equal");
+  assert.equal(compareFieldResults([listField], primary, comparison, { listDecimalPlaces: 99, listTolerance: 0 }).get("list")?.status, "different");
+});
+
+test("List comparison allows a default numeric tolerance of plus or minus one after rounding", () => {
+  const result = compareFieldResults(
+    [listField],
+    new Map([["list", list("list", ["A1", "A2"], [88.04, 100])]]),
+    new Map([["list", list("list", ["C1", "C2"], [89.04, 101])]]),
+  ).get("list");
+  assert.equal(result?.status, "equal");
+  assert.equal(result?.listMatches.length, 2);
+});
+
+test("List comparison supports a custom tolerance and rejects values outside it", () => {
+  const primary = new Map([["list", list("list", ["A1"], [10])]]);
+  assert.equal(compareFieldResults(
+    [listField],
+    primary,
+    new Map([["list", list("list", ["C1"], [10.05])]]),
+    { listTolerance: 0.05 },
+  ).get("list")?.status, "equal");
+  assert.equal(compareFieldResults(
+    [listField],
+    primary,
+    new Map([["list", list("list", ["C1"], [10.06])]]),
+    { listTolerance: 0.05 },
+  ).get("list")?.status, "different");
+});
+
+test("List tolerance matching pairs sorted numeric values one-to-one", () => {
+  const result = compareFieldResults(
+    [listField],
+    new Map([["list", list("list", ["A1", "A2"], [2, 1])]]),
+    new Map([["list", list("list", ["C1", "C2"], [1, 0])]]),
+    { listTolerance: 1 },
+  ).get("list");
+  assert.equal(result?.status, "equal");
+  assert.equal(result?.listMatches.length, 2);
 });
 
 test("comparison evaluates corresponding fields from a different field set by normalized name and type", () => {
@@ -145,6 +183,7 @@ test("comparison export contains matched and one-sided List details", () => {
     comparisonSheetName: "明细",
     comparisonFieldSetName: "对比字段集",
     listDecimalPlaces: 2,
+    listTolerance: 1,
     fields: [listField],
     comparisons,
     generatedAt: new Date("2026-08-26T08:00:00Z"),
@@ -156,4 +195,5 @@ test("comparison export contains matched and one-sided List details", () => {
   ]);
   assert.equal(exported.fieldRows[0].当前表独有, 1);
   assert.equal(exported.fieldRows[0].对比表独有, 1);
+  assert.ok(exported.overviewRows.some(([label, value]) => label === "List 容许误差" && value === "±1"));
 });

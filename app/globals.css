@@ -221,6 +221,8 @@ button { color: inherit; font: inherit; }
 .comparison-control > label > span { color: #6f6f6f; font-size: 8px; }
 .comparison-control select { min-width: 0; width: 100%; border: 0; outline: 0; background: transparent; color: #c7c7c7; font-size: 10px; text-overflow: ellipsis; }
 .comparison-control select option { background: #252526; color: #ddd; }
+.comparison-tolerance { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px; color: #8aaabd; }
+.comparison-tolerance input { min-width: 0; width: 100%; border: 0; outline: 0; background: transparent; color: #c7c7c7; font: 10px var(--font-geist-mono); }
 .comparison-control > .comparison-export { height: 30px; border: 1px solid #315d78; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: #164d70; color: #d9f2ff; font-size: 9px; }
 .comparison-control > .comparison-export:hover:not(:disabled) { border-color: #4d8fb5; background: #1b638e; }
 .comparison-control > .comparison-export:disabled { border-color: #353535; background: #292929; color: #686868; cursor: default; }

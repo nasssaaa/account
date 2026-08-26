@@ -9,6 +9,7 @@ export interface ComparisonExportInput {
   comparisonSheetName: string;
   comparisonFieldSetName: string;
   listDecimalPlaces: number;
+  listTolerance: number;
   fields: readonly FieldDefinition[];
   comparisons: ReadonlyMap<string, FieldComparison>;
   generatedAt?: Date;
@@ -61,6 +62,7 @@ export function buildComparisonExportData(input: ComparisonExportInput): Compari
     ["对比工作表", input.comparisonSheetName],
     ["对比字段集", input.comparisonFieldSetName],
     ["List 匹配精度", input.listDecimalPlaces === 0 ? "整数" : `${input.listDecimalPlaces} 位小数`],
+    ["List 容许误差", `±${input.listTolerance}`],
     ["字段总数", input.comparisons.size],
     ["一致字段", equal],
     ["不同字段", different],
